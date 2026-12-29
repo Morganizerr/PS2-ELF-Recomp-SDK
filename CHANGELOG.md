@@ -57,6 +57,12 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.7.0
+- Redesigned Android/DeX UI into a flat Windows Dark **monochrome IDE** layout (`#181818` editor, `#1F1F1F` panels, `#2D2D2D` 1px hairline borders, sharp `2–3dp` corners, zero colored accents on UI chrome).
+- Added slim title bar, interactive desktop menu strip (`File`, `Build`, `Tools`, `Vulkan`, `Help`), flat toolbar (`Open ISO/ELF`, `Extract BOOT2`, light-gray primary `Export .cpp`, `Reset`), docked left `Explorer` sidebar (`PROJECT`, `RUNTIME`, `ENGINE`), flat editor tabs with thin neutral top indicator bar, 1px splitter between Disasm & C++20 panes, and bottom Windows-style status bar.
+- Reserved color exclusively for **syntax highlighting** inside R5900 Disassembly (addresses, mnemonics, registers, immediates, comments) and C++20 output (keywords, types, functions, strings, numbers, comments).
+- Bumped SDK version to `0.7.0` and Android `versionCode` to `18`.
+
 ## v0.6.9
 
 - **Game title & BOOT2 ELF name in Android header:** `nativeExtractBootElf` now returns `<out_path>|<boot2_name>` from `SYSTEM.CNF`. The hero header shows the actual game title (from the picked ISO/BIN/ELF filename) plus size and real ELF ID (e.g. `1,67 MB • SLUS_202.51 • ISO/BIN Disc`) instead of generic `extracted_boot2.elf`.
