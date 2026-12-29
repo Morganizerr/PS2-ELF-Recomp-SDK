@@ -57,6 +57,13 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.6.8
+
+- **Non-destructive Traps heuristic classifier (`android/native/native_bridge.cpp`):** Tags unsupported words with `float=<val>f`, `ascii="<str>"`, `mask/int`, or `CODE` without hiding any trap, prints separate `Likely real code` vs `Likely embedded data` counts, and adds a dedicated **Most frequent LIKELY REAL CODE unsupported encodings** section.
+- **COP2 / VU0 `VNOP` & `VWAITQ`:** Decodes, disassembles, interprets, and translates `VNOP` (`0x4A0002FF`) and `VWAITQ` (`0x4A0003BF`).
+- **Regression tests:** Added `tests/unit/test_v068_vnop.cpp`.
+- Bumped SDK version to `0.6.8` and Android `versionCode` to `16`.
+
 ## v0.6.7
 
 - **MMI1 unsigned saturating arithmetic:** Added `PADDUH` (`sa=0x14`), `PSUBUH` (`sa=0x15`), `PADDUB` (`sa=0x18`), and `PSUBUB` (`sa=0x19`) across decoder, disassembler, `EeRuntime` (`ExecMmiUsat`), and C++20 code generator. Closes the `6,133+` `MMI1 sa=24` (`PADDUB`) traps observed in retail `extracted_boot2.elf`.

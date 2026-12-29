@@ -156,8 +156,80 @@ std::string FormatDisassembly(const std::vector<ps2sdk::u8>& bytes, const ps2sdk
     return oss.str();
 }
 
+enum class HeuristicKind {
+    LikelyCode,
+    LikelyFloat,
+    LikelyAscii,
+    LikelyMaskOrInt,
+};
+
+struct HeuristicTag {
+    HeuristicKind kind = HeuristicKind::LikelyCode;
+    std::string label;
+};
+
+HeuristicTag ClassifyUnsupportedWord(ps2sdk::u32 raw) {
+    const unsigned char b0 = static_cast<unsigned char>(raw & 0xFFu);
+    const unsigned char b1 = static_cast<unsigned char>((raw >> 8) & 0xFFu);
+    const unsigned char b2 = static_cast<unsigned char>((raw >> 16) & 0xFFu);
+    const unsigned char b3 = static_cast<unsigned char>((raw >> 24) & 0xFFu);
+    auto is_print = [](unsigned char c) { return c >= 0x20u && c <= 0x7Eu; };
+    if (is_print(b0) && is_print(b1) && is_print(b2) && is_print(b3)) {
+        std::string s;
+        s.push_back(static_cast<char>(b0));
+        s.push_back(static_cast<char>(b1));
+        s.push_back(static_cast<char>(b2));
+        s.push_back(static_cast<char>(b3));
+        return {HeuristicKind::LikelyAscii, "ascii=\"" + s + "\""};
+    }
+
+    const ps2sdk::u32 exp = (raw >> 23) & 0xFFu;
+    const ps2sdk::u32 mant = raw & 0x007FFFFFu;
+    if (exp >= 0x79u && exp <= 0x8Bu && (mant & 0x0007FFFFu) == 0u) {
+        float f = 0.0f;
+        std::memcpy(&f, &raw, sizeof(f));
+        std::ostringstream fs;
+        fs << "float=" << std::setprecision(4) << f << "f";
+        return {HeuristicKind::LikelyFloat, fs.str()};
+    }
+
+    if ((b0 == b1 && b1 == b2 && b2 == b3) || (raw != 0u && raw <= 0x000000FFu)) {
+        return {HeuristicKind::LikelyMaskOrInt, "mask/int"};
+    }
+
+    return {HeuristicKind::LikelyCode, "CODE"};
+}
+
 std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp) {
     std::ostringstream oss;
+    std::size_t likely_code_total = 0;
+    std::size_t likely_float_total = 0;
+    std::size_t likely_ascii_total = 0;
+    std::size_t likely_mask_total = 0;
+
+    std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> frequency;
+    std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> code_frequency;
+    for (const auto& item : recomp.unsupported_report) {
+        ++frequency[{item.raw, item.reason}];
+        const auto tag = ClassifyUnsupportedWord(item.raw);
+        switch (tag.kind) {
+            case HeuristicKind::LikelyCode:
+                ++likely_code_total;
+                ++code_frequency[{item.raw, item.reason}];
+                break;
+            case HeuristicKind::LikelyFloat:
+                ++likely_float_total;
+                break;
+            case HeuristicKind::LikelyAscii:
+                ++likely_ascii_total;
+                break;
+            case HeuristicKind::LikelyMaskOrInt:
+                ++likely_mask_total;
+                break;
+        }
+    }
+    const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
+
     oss << "=== Unsupported R5900 Instruction Report ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
@@ -165,35 +237,61 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
         << "  Probable code:       " << recomp.probable_unsupported << "\n"
         << "  Unknown region:      " << recomp.unknown_unsupported << "\n"
         << "Excluded data regions: " << recomp.excluded_data_regions
-        << " (" << recomp.excluded_data_bytes << " bytes)\n\n";
+        << " (" << recomp.excluded_data_bytes << " bytes)\n"
+        << "Heuristic breakdown (non-destructive):\n"
+        << "  Likely real code:    " << likely_code_total << "\n"
+        << "  Likely embedded data:" << " " << likely_data_total
+        << " (float=" << likely_float_total
+        << ", ascii=" << likely_ascii_total
+        << ", mask/int=" << likely_mask_total << ")\n\n";
+
     if (recomp.unsupported_report.empty()) {
         oss << "All instructions in this ELF were decoded/translated with zero traps.\n";
         return oss.str();
     }
-    std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> frequency;
-    for (const auto& item : recomp.unsupported_report) {
-        ++frequency[{item.raw, item.reason}];
-    }
+
+    auto sort_ranked = [](const auto& freq_map) {
+        std::vector<std::pair<std::pair<ps2sdk::u32, std::string>, std::size_t>> ranked(
+            freq_map.begin(), freq_map.end());
+        std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+            if (a.second != b.second) return a.second > b.second;
+            return a.first.first < b.first.first;
+        });
+        return ranked;
+    };
+
     oss << "Unique unsupported encodings/reasons: " << frequency.size() << "\n";
-    std::vector<std::pair<std::pair<ps2sdk::u32, std::string>, std::size_t>> ranked(
-        frequency.begin(), frequency.end());
-    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
-        if (a.second != b.second) return a.second > b.second;
-        return a.first.first < b.first.first;
-    });
-    oss << "Most frequent unsupported encodings:\n";
+    if (!code_frequency.empty()) {
+        const auto code_ranked = sort_ranked(code_frequency);
+        oss << "Most frequent LIKELY REAL CODE unsupported encodings:\n";
+        const std::size_t code_limit = std::min<std::size_t>(code_ranked.size(), 15);
+        for (std::size_t i = 0; i < code_limit; ++i) {
+            const auto& entry = code_ranked[i];
+            oss << "  raw=0x" << std::hex << std::setw(8) << std::setfill('0') << entry.first.first
+                << std::dec << " count=" << entry.second << " — " << entry.first.second << "\n";
+        }
+        oss << "\n";
+    }
+
+    const auto ranked = sort_ranked(frequency);
+    oss << "Most frequent unsupported encodings (all):\n";
     const std::size_t summary_limit = std::min<std::size_t>(ranked.size(), 20);
     for (std::size_t i = 0; i < summary_limit; ++i) {
-        oss << "  raw=0x" << std::hex << std::setw(8) << std::setfill('0') << ranked[i].first.first
-            << std::dec << " count=" << ranked[i].second << " — " << ranked[i].first.second << "\n";
+        const auto& entry = ranked[i];
+        const auto tag = ClassifyUnsupportedWord(entry.first.first);
+        oss << "  raw=0x" << std::hex << std::setw(8) << std::setfill('0') << entry.first.first
+            << std::dec << " count=" << entry.second << " [" << tag.label << "] — " << entry.first.second << "\n";
     }
+
     oss << "\nFirst unsupported addresses:\n";
     const std::size_t limit = std::min<std::size_t>(recomp.unsupported_report.size(), 250);
     for (std::size_t i = 0; i < limit; ++i) {
         const auto& u = recomp.unsupported_report[i];
+        const auto tag = ClassifyUnsupportedWord(u.raw);
         oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << u.pc
             << " raw=0x" << std::setw(8) << u.raw << std::dec
-            << " op=0x" << std::hex << std::setw(2) << static_cast<int>(u.primary_opcode) << std::dec << " [" << u.category << "]  " << u.reason << "\n";
+            << " op=0x" << std::hex << std::setw(2) << static_cast<int>(u.primary_opcode) << std::dec
+            << " [" << u.category << "|" << tag.label << "]  " << u.reason << "\n";
     }
     if (recomp.unsupported_report.size() > limit) {
         oss << "... +" << (recomp.unsupported_report.size() - limit) << " more.\n";
@@ -205,8 +303,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.7 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.6.7 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.8 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.6.8 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

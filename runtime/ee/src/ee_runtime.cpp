@@ -678,6 +678,8 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Ctc2:   ExecCtc2(d.rt, d.fs); return true;
         case mips::Opcode::Lqc2:   ExecLqc2(d.ft, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
         case mips::Opcode::Sqc2:   ExecSqc2(d.ft, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Vnop:
+        case mips::Opcode::Vwaitq: return true;
         case mips::Opcode::Slti:   SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
         case mips::Opcode::Sltiu:  SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
         case mips::Opcode::Andi:   SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;

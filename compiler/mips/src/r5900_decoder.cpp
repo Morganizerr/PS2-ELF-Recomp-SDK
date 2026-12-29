@@ -285,6 +285,12 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         } else if (d.rs == 0x06) {
             d.opcode = Opcode::Ctc2;
             d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && d.rt == 0 && d.rd == 0 && (raw & 0x7FFu) == 0x2FFu) {
+            d.opcode = Opcode::Vnop;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && d.rt == 0 && d.rd == 0 && (raw & 0x7FFu) == 0x3BFu) {
+            d.opcode = Opcode::Vwaitq;
+            d.is_supported = true;
         } else {
             d.opcode = Opcode::Cop2Macro;
             d.is_supported = false;
@@ -594,6 +600,8 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Qmtc2:   o << "qmtc2 " << rt << ", $vf" << int(d.fs); break;
         case Opcode::Cfc2:    o << "cfc2 " << rt << ", $vi" << int(d.fs); break;
         case Opcode::Ctc2:    o << "ctc2 " << rt << ", $vi" << int(d.fs); break;
+        case Opcode::Vnop:    return "vnop";
+        case Opcode::Vwaitq:  return "vwaitq";
         case Opcode::Paddb:   o << "paddb " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddh:   o << "paddh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddw:   o << "paddw " << rd << ", " << rs << ", " << rt; break;
