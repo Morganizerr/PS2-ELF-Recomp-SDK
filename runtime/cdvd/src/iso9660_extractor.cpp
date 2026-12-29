@@ -1,6 +1,8 @@
 #include "ps2sdk/cdvd/iso9660_extractor.hpp"
 
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <cctype>
 #include <fstream>
 #include <set>
@@ -10,8 +12,8 @@ namespace ps2sdk::cdvd {
 
 namespace {
 
-constexpr std::streamoff kSectorSize = 2048;
-constexpr std::streamoff kPvdOffset = 16 * kSectorSize;
+struct SectorLayout { std::streamoff sector_size = 2048; std::streamoff user_data_offset = 0; };
+constexpr std::array<SectorLayout, 5> kCandidateLayouts{{{2048, 0}, {2352, 24}, {2352, 16}, {2448, 24}, {2448, 16}}};
 
 struct RawIsoRecord {
     std::string path;
@@ -43,22 +45,39 @@ std::string Trim(std::string s) {
     return s;
 }
 
-Result<std::pair<u32, u32>> ReadRootExtent(std::ifstream& in, const std::filesystem::path& iso_path) {
-    in.seekg(kPvdOffset, std::ios::beg);
-    std::vector<u8> pvd(2048, 0);
-    if (!in.read(reinterpret_cast<char*>(pvd.data()), 2048)) {
-        return Result<std::pair<u32, u32>>::Err(
-            ErrorCode::InvalidFormat, "ISO image too small for Primary Volume Descriptor", iso_path.string());
+Result<SectorLayout> DetectSectorLayout(std::ifstream& in, const std::filesystem::path& path) {
+    std::array<u8, 6> signature{};
+    for (const auto& layout : kCandidateLayouts) {
+        const auto pvd_offset = 16 * layout.sector_size + layout.user_data_offset;
+        in.clear(); in.seekg(pvd_offset, std::ios::beg);
+        if (!in.read(reinterpret_cast<char*>(signature.data()), static_cast<std::streamsize>(signature.size()))) continue;
+        if (signature[0] == 1 && signature[1] == 'C' && signature[2] == 'D' && signature[3] == '0' && signature[4] == '0' && signature[5] == '1') return layout;
     }
-    if (pvd[0] != 1 || pvd[1] != 'C' || pvd[2] != 'D' ||
-        pvd[3] != '0' || pvd[4] != '0' || pvd[5] != '1') {
-        return Result<std::pair<u32, u32>>::Err(
-            ErrorCode::InvalidFormat, "Invalid ISO9660 Primary Volume Descriptor magic", iso_path.string());
+    return Result<SectorLayout>::Err(ErrorCode::InvalidFormat, "No ISO9660 PVD found (supported: 2048-byte ISO, 2352/2448-byte raw BIN (Mode 1/Mode 2))", path.string());
+}
+
+bool ReadUserData(std::ifstream& in, const SectorLayout& layout, u32 lba, u32 byte_count, std::vector<u8>& out) {
+    out.assign(byte_count, 0);
+    std::size_t copied = 0;
+    while (copied < byte_count) {
+        const u64 logical_offset = static_cast<u64>(lba) * 2048u + copied;
+        const u64 sector_index = logical_offset / 2048u;
+        const u64 in_sector = logical_offset % 2048u;
+        const auto chunk = std::min<std::size_t>(byte_count - copied, 2048u - in_sector);
+        const u64 physical_offset = sector_index * static_cast<u64>(layout.sector_size) + static_cast<u64>(layout.user_data_offset) + in_sector;
+        if (physical_offset > static_cast<u64>(std::numeric_limits<std::streamoff>::max())) return false;
+        in.clear(); in.seekg(static_cast<std::streamoff>(physical_offset), std::ios::beg);
+        if (!in.read(reinterpret_cast<char*>(out.data() + copied), static_cast<std::streamsize>(chunk))) { out.clear(); return false; }
+        copied += chunk;
     }
-    u32 root_lba = 0;
-    u32 root_size = 0;
-    ReadLe32(pvd, 156 + 2, root_lba);
-    ReadLe32(pvd, 156 + 10, root_size);
+    return true;
+}
+
+Result<std::pair<u32, u32>> ReadRootExtent(std::ifstream& in, const std::filesystem::path& path, const SectorLayout& layout) {
+    std::vector<u8> pvd;
+    if (!ReadUserData(in, layout, 16, 2048, pvd)) return Result<std::pair<u32, u32>>::Err(ErrorCode::InvalidFormat, "ISO image too small for Primary Volume Descriptor", path.string());
+    u32 root_lba = 0, root_size = 0;
+    ReadLe32(pvd, 156 + 2, root_lba); ReadLe32(pvd, 156 + 10, root_size);
     return std::make_pair(root_lba, root_size);
 }
 
@@ -68,6 +87,7 @@ void WalkDirectory(
     u32 dir_size,
     const std::string& prefix,
     int depth,
+    const SectorLayout& layout,
     std::set<u32>& visited_lbas,
     std::vector<RawIsoRecord>& out) {
     if (depth > 8 || dir_size == 0 || dir_size > 16u * 1024u * 1024u) {
@@ -77,11 +97,8 @@ void WalkDirectory(
         return;
     }
 
-    std::vector<u8> buf(dir_size, 0);
-    in.seekg(static_cast<std::streamoff>(dir_lba) * kSectorSize, std::ios::beg);
-    if (!in.read(reinterpret_cast<char*>(buf.data()), dir_size)) {
-        return;
-    }
+    std::vector<u8> buf;
+    if (!ReadUserData(in, layout, dir_lba, dir_size, buf)) return;
 
     std::size_t off = 0;
     while (off < buf.size()) {
@@ -107,7 +124,7 @@ void WalkDirectory(
                 const std::string full = prefix.empty() ? clean : (prefix + "/" + clean);
                 out.push_back(RawIsoRecord{full, child_lba, child_size, is_dir});
                 if (is_dir) {
-                    WalkDirectory(in, child_lba, child_size, full, depth + 1, visited_lbas, out);
+                    WalkDirectory(in, child_lba, child_size, full, depth + 1, layout, visited_lbas, out);
                 }
             }
         }
@@ -130,7 +147,9 @@ Result<std::vector<elf::IsoEntry>> Iso9660Extractor::ListEntries(
         return Result<std::vector<elf::IsoEntry>>::Err(
             ErrorCode::IoError, "Unable to open ISO image", iso_path.string());
     }
-    const auto root = ReadRootExtent(in, iso_path);
+    const auto layout = DetectSectorLayout(in, iso_path);
+    if (!layout.Ok()) return Result<std::vector<elf::IsoEntry>>::Err(layout.GetError().code, layout.GetError().message, iso_path.string());
+    const auto root = ReadRootExtent(in, iso_path, layout.Value());
     if (!root.Ok()) {
         return Result<std::vector<elf::IsoEntry>>::Err(
             root.GetError().code, root.GetError().message, iso_path.string());
@@ -138,7 +157,7 @@ Result<std::vector<elf::IsoEntry>> Iso9660Extractor::ListEntries(
 
     std::set<u32> visited;
     std::vector<RawIsoRecord> records;
-    WalkDirectory(in, root.Value().first, root.Value().second, "", 0, visited, records);
+    WalkDirectory(in, root.Value().first, root.Value().second, "", 0, layout.Value(), visited, records);
 
     std::vector<elf::IsoEntry> entries;
     entries.reserve(records.size());
@@ -156,7 +175,9 @@ Result<std::vector<u8>> Iso9660Extractor::ExtractFile(
         return Result<std::vector<u8>>::Err(
             ErrorCode::IoError, "Unable to open ISO image", iso_path.string());
     }
-    const auto root = ReadRootExtent(in, iso_path);
+    const auto layout = DetectSectorLayout(in, iso_path);
+    if (!layout.Ok()) return Result<std::vector<u8>>::Err(layout.GetError().code, layout.GetError().message, iso_path.string());
+    const auto root = ReadRootExtent(in, iso_path, layout.Value());
     if (!root.Ok()) {
         return Result<std::vector<u8>>::Err(
             root.GetError().code, root.GetError().message, iso_path.string());
@@ -164,14 +185,13 @@ Result<std::vector<u8>> Iso9660Extractor::ExtractFile(
 
     std::set<u32> visited;
     std::vector<RawIsoRecord> records;
-    WalkDirectory(in, root.Value().first, root.Value().second, "", 0, visited, records);
+    WalkDirectory(in, root.Value().first, root.Value().second, "", 0, layout.Value(), visited, records);
 
     const std::string target = NormalizeQueryPath(entry_path);
     for (const auto& r : records) {
         if (!r.is_dir && NormalizeQueryPath(r.path) == target) {
-            std::vector<u8> data(r.size, 0);
-            in.seekg(static_cast<std::streamoff>(r.lba) * kSectorSize, std::ios::beg);
-            if (r.size > 0 && !in.read(reinterpret_cast<char*>(data.data()), r.size)) {
+            std::vector<u8> data;
+            if (r.size > 0 && !ReadUserData(in, layout.Value(), r.lba, r.size, data)) {
                 return Result<std::vector<u8>>::Err(
                     ErrorCode::IoError, "Failed reading file extent from ISO", r.path);
             }

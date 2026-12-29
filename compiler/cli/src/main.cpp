@@ -28,7 +28,7 @@
 
 namespace {
 
-constexpr std::string_view kSdkVersion = "0.6.3";
+constexpr std::string_view kSdkVersion = "0.6.4";
 
 void PrintGlobalHelp() {
     std::cout
@@ -63,6 +63,16 @@ bool ParseLogLevel(std::string_view s, ps2sdk::LogLevel& out) {
     if (s == "error") { out = ps2sdk::LogLevel::Error; return true; }
     if (s == "off")   { out = ps2sdk::LogLevel::Off;   return true; }
     return false;
+}
+
+std::vector<ps2sdk::u8> ReadFileHead(const std::filesystem::path& path, std::size_t count) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return {};
+    std::vector<ps2sdk::u8> bytes(count);
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(count));
+    const auto got = in.gcount();
+    bytes.resize(got > 0 ? static_cast<std::size_t>(got) : 0);
+    return bytes;
 }
 
 std::vector<ps2sdk::u8> ReadFileAll(const std::filesystem::path& path) {
@@ -133,7 +143,7 @@ int CmdInit(const std::vector<std::string>& args) {
 
 int CmdExtract(const std::vector<std::string>& args) {
     if (args.empty() || args[0] == "-h" || args[0] == "--help") {
-        std::cout << "Usage: ps2recomp extract <iso-path>\n";
+        std::cout << "Usage: ps2recomp extract <iso|bin-path>\n";
         return args.empty() ? 1 : 0;
     }
     ps2sdk::cdvd::Iso9660Extractor iso;
@@ -142,7 +152,7 @@ int CmdExtract(const std::vector<std::string>& args) {
         ps2sdk::Logger::Instance().Error("cli", res.GetError().message);
         return 1;
     }
-    std::cout << "ISO9660 Entries (" << res.Value().size() << "):\n";
+    std::cout << "Disc Image Entries (" << res.Value().size() << "):\n";
     for (const auto& e : res.Value()) {
         std::cout << "  " << (e.is_directory ? "[DIR] " : "[FILE] ") << e.path
                   << " (" << e.size_bytes << " bytes)\n";
@@ -192,13 +202,43 @@ int CmdRecompile(const std::vector<std::string>& args) {
         ps2sdk::Logger::Instance().Error("cli", "Valid input ELF path required.");
         return 1;
     }
-    const auto bytes = ReadFileAll(input_path);
-    const auto analysis = ps2sdk::elf::ElfAnalyzer::AnalyzeBuffer(bytes, input_path);
-    if (!analysis.Ok() || !analysis.Value().valid_ps2_elf) {
-        ps2sdk::Logger::Instance().Error("cli", "Input ELF failed validation.");
+    std::vector<ps2sdk::u8> elf_bytes;
+    std::string elf_source = input_path;
+    const auto input_head = ReadFileHead(input_path, 64u * 1024u);
+    if (input_head.size() >= 4 && input_head[0] == 0x7F && input_head[1] == 'E' &&
+        input_head[2] == 'L' && input_head[3] == 'F') {
+        elf_bytes = ReadFileAll(input_path);
+        if (elf_bytes.size() > 128u * 1024u * 1024u) {
+            ps2sdk::Logger::Instance().Error("cli", "ELF exceeds the 128 MB safety limit.");
+            return 1;
+        }
+    } else {
+        // Disc images are streamed by the CDVD reader; do not load multi-GB ISO/BIN files into RAM.
+        ps2sdk::cdvd::Iso9660Extractor disc;
+        const auto boot = disc.ReadSystemCnf(input_path);
+        if (!boot.Ok() || boot.Value().boot2_path.empty()) {
+            ps2sdk::Logger::Instance().Error("cli", "Input is neither an ELF32 file nor a readable PS2 ISO/BIN with SYSTEM.CNF BOOT2.");
+            return 1;
+        }
+        const auto extracted = disc.ExtractFile(input_path, boot.Value().boot2_path);
+        if (!extracted.Ok()) {
+            ps2sdk::Logger::Instance().Error("cli", "Failed to extract BOOT2: " + extracted.GetError().message);
+            return 1;
+        }
+        elf_bytes = extracted.Value();
+        elf_source += "!" + boot.Value().boot2_path;
+        std::cout << "Extracted BOOT2: " << boot.Value().boot2_path << " (" << elf_bytes.size() << " bytes)\n";
+    }
+    if (elf_bytes.empty()) {
+        ps2sdk::Logger::Instance().Error("cli", "Input ELF is empty or could not be read.");
         return 1;
     }
-    const auto recomp = ps2sdk::recompiler::StaticRecompiler::RecompileBuffer(bytes, analysis.Value());
+    const auto analysis = ps2sdk::elf::ElfAnalyzer::AnalyzeBuffer(elf_bytes, elf_source);
+    if (!analysis.Ok() || !analysis.Value().valid_ps2_elf) {
+        ps2sdk::Logger::Instance().Error("cli", "Extracted/direct input failed PS2 ELF32 validation.");
+        return 1;
+    }
+    const auto recomp = ps2sdk::recompiler::StaticRecompiler::RecompileBuffer(elf_bytes, analysis.Value());
     if (!recomp.Ok()) {
         ps2sdk::Logger::Instance().Error("cli", recomp.GetError().message);
         return 1;
@@ -245,6 +285,25 @@ int CmdAnalyzeLike(std::string_view cmd, const std::vector<std::string>& args) {
     if (input_path.empty() || !std::filesystem::exists(input_path)) {
         ps2sdk::Logger::Instance().Error("cli", "File not found: " + input_path);
         return 1;
+    }
+
+    if (cmd == "inspect") {
+        const auto head = ReadFileHead(input_path, 64u * 1024u);
+        const auto kind = ps2sdk::elf::ClassifyBinaryFile(head);
+        if (kind == ps2sdk::elf::BinaryFileKind::Iso9660) {
+            ps2sdk::cdvd::Iso9660Extractor disc;
+            const auto cnf = disc.ReadSystemCnf(input_path);
+            const auto entries = disc.ListEntries(input_path);
+            std::cout << "Disc image: ISO9660 / raw BIN\n";
+            if (cnf.Ok()) std::cout << "BOOT2: " << cnf.Value().boot2_raw << "\nELF path: " << cnf.Value().boot2_path << "\n";
+            if (entries.Ok()) std::cout << "Entries: " << entries.Value().size() << "\n";
+            else std::cout << "Directory read error: " << entries.GetError().message << "\n";
+            return entries.Ok() ? 0 : 1;
+        }
+        if (kind != ps2sdk::elf::BinaryFileKind::Elf32) {
+            std::cout << "File kind: " << ps2sdk::elf::BinaryFileKindToString(kind) << "\n";
+            return 1;
+        }
     }
 
     const auto res = ps2sdk::elf::ElfAnalyzer::AnalyzeFile(input_path);

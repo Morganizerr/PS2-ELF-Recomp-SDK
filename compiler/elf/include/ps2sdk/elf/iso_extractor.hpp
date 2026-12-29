@@ -4,6 +4,8 @@
 #include "ps2sdk/types.hpp"
 
 #include <filesystem>
+#include <array>
+#include <utility>
 #include <span>
 #include <string>
 #include <vector>
@@ -31,15 +33,18 @@ inline BinaryFileKind ClassifyBinaryFile(std::span<const u8> data) noexcept {
         return BinaryFileKind::Elf32;
     }
 
-    // ISO9660 Primary Volume Descriptor magic "CD001" at sector 16 (0x8000 + 1)
-    constexpr std::size_t kIsoPvdMagicOffset = 0x8001;
-    if (data.size() >= kIsoPvdMagicOffset + 5 &&
-        data[kIsoPvdMagicOffset + 0] == 'C' &&
-        data[kIsoPvdMagicOffset + 1] == 'D' &&
-        data[kIsoPvdMagicOffset + 2] == '0' &&
-        data[kIsoPvdMagicOffset + 3] == '0' &&
-        data[kIsoPvdMagicOffset + 4] == '1') {
-        return BinaryFileKind::Iso9660;
+    // ISO9660 cooked sectors (2048 bytes) and raw CD sectors (2352/2448 bytes).
+    // Raw Mode-2/Form-1 user data starts 24 bytes after each sector header.
+    constexpr std::size_t kPvdSector = 16;
+    constexpr std::array<std::pair<std::size_t, std::size_t>, 5> layouts{{
+        {2048, 0}, {2352, 24}, {2352, 16}, {2448, 24}, {2448, 16}
+    }};
+    for (const auto& [sector_size, user_offset] : layouts) {
+        const std::size_t off = kPvdSector * sector_size + user_offset + 1;
+        if (data.size() >= off + 5 && data[off] == 'C' && data[off + 1] == 'D' &&
+            data[off + 2] == '0' && data[off + 3] == '0' && data[off + 4] == '1') {
+            return BinaryFileKind::Iso9660;
+        }
     }
 
     return data.empty() ? BinaryFileKind::Unknown : BinaryFileKind::RawData;

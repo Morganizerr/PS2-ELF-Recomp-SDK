@@ -25,7 +25,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.3).
+ * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.4).
  * Matte obsidian charcoal + warm amber-gold console studio theme.
  * Fixes AppCompatButton tab-text clipping by using crisp TextView pill tabs,
  * adds a left hardware telemetry rail on wide screens (Samsung DeX),
@@ -292,7 +292,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        actionRow.addView(makeActionButton("Pick ELF / ISO", colorSurfaceAlt, colorStroke, colorTextPrimary) { openFilePicker() })
+        actionRow.addView(makeActionButton("Pick ELF / ISO / BIN", colorSurfaceAlt, colorStroke, colorTextPrimary) { openFilePicker() })
         actionRow.addView(spacer(dp(8)))
         actionRow.addView(makeActionButton("Extract BOOT2", colorSurfaceAlt, colorStroke, colorTextPrimary) { extractBootElfFromSelectedIso() })
         actionRow.addView(spacer(dp(8)))
@@ -703,10 +703,10 @@ class MainActivity : AppCompatActivity() {
     private fun extractBootElfFromSelectedIso() {
         val isoPath = selectedFilePath
         if (isoPath.isEmpty()) {
-            showSingleMessage("Notice", "Pick an .iso file first using \"Pick ELF / ISO\".")
+            showSingleMessage("Notice", "Pick an .iso or raw .bin disc image first using \"Pick ELF / ISO / BIN\".")
             return
         }
-        showSingleMessage("Extracting BOOT2 ELF", "Streaming BOOT2 ELF from ISO on background thread...")
+        showSingleMessage("Extracting BOOT2 ELF", "Streaming BOOT2 ELF from ISO/BIN disc image on background thread...")
         val outFile = File(cacheDir, "extracted_boot2.elf")
         worker.execute {
             val result = nativeExtractBootElf(isoPath, outFile.absolutePath)
@@ -715,7 +715,7 @@ class MainActivity : AppCompatActivity() {
                     closeCurrentFd()
                     selectedFilePath = outFile.absolutePath
                     heroTitleView.text = "extracted_boot2.elf"
-                    heroMetaView.text = "${formatSize(outFile.length())} • Extracted from ISO9660"
+                    heroMetaView.text = "${formatSize(outFile.length())} • Extracted from ISO/BIN disc image"
                     modeChipView.text = "ELF32 READY"
                     refreshTab(0)
                 } else {

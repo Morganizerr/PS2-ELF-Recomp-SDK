@@ -15,13 +15,15 @@
 #include <cstring>
 #include <fstream>
 #include <iomanip>
+#include <map>
+#include <tuple>
 #include <sstream>
 #include <string>
 #include <vector>
 
 namespace {
 
-constexpr std::size_t kHeadProbeBytes = 0x8020;                // 32 KB + PVD magic
+constexpr std::size_t kHeadProbeBytes = 0x10000;               // Covers raw 2352/2448-byte BIN PVD at sector 16
 constexpr std::size_t kMaxElfReadBytes = 128u * 1024u * 1024u; // 128 MB safety cap
 
 std::string FromJString(JNIEnv* env, jstring jstr) {
@@ -163,6 +165,24 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
         oss << "All instructions in this ELF were decoded/translated with zero traps.\n";
         return oss.str();
     }
+    std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> frequency;
+    for (const auto& item : recomp.unsupported_report) {
+        ++frequency[{item.raw, item.reason}];
+    }
+    oss << "Unique unsupported encodings/reasons: " << frequency.size() << "\n";
+    std::vector<std::pair<std::pair<ps2sdk::u32, std::string>, std::size_t>> ranked(
+        frequency.begin(), frequency.end());
+    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+        if (a.second != b.second) return a.second > b.second;
+        return a.first.first < b.first.first;
+    });
+    oss << "Most frequent unsupported encodings:\n";
+    const std::size_t summary_limit = std::min<std::size_t>(ranked.size(), 20);
+    for (std::size_t i = 0; i < summary_limit; ++i) {
+        oss << "  raw=0x" << std::hex << std::setw(8) << std::setfill('0') << ranked[i].first.first
+            << std::dec << " count=" << ranked[i].second << " — " << ranked[i].first.second << "\n";
+    }
+    oss << "\nFirst unsupported addresses:\n";
     const std::size_t limit = std::min<std::size_t>(recomp.unsupported_report.size(), 250);
     for (std::size_t i = 0; i < limit; ++i) {
         const auto& u = recomp.unsupported_report[i];
@@ -180,8 +200,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.3 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.6.3 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.4 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.6.4 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -241,7 +261,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeExportCpp(JNIEnv* env, jobject /* thiz
     if (head.empty()) return env->NewStringUTF("Error: Unable to read file header.");
     const auto kind = ps2sdk::elf::ClassifyBinaryFile(head);
     if (kind != ps2sdk::elf::BinaryFileKind::Elf32) {
-        return env->NewStringUTF("Error: Select or extract a PS2 ELF32 before exporting C++20.");
+        return env->NewStringUTF("Error: Select a PS2 ELF32 or extract BOOT2 from an ISO/BIN disc image before exporting C++20.");
     }
 
     const auto bytes = ReadElfBytesSafe(path);
@@ -370,7 +390,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeExtractBootElf(JNIEnv* env, jobject /*
     ps2sdk::cdvd::Iso9660Extractor iso;
     const auto cnf = iso.ReadSystemCnf(iso_path);
     if (!cnf.Ok() || cnf.Value().boot2_path.empty()) {
-        return env->NewStringUTF("Error: SYSTEM.CNF / BOOT2 entry not found in ISO.");
+        return env->NewStringUTF("Error: SYSTEM.CNF / BOOT2 entry not found in ISO/BIN disc image.");
     }
     const auto elf_bytes = iso.ExtractFile(iso_path, cnf.Value().boot2_path);
     if (!elf_bytes.Ok()) {

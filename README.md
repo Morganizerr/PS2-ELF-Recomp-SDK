@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.6.3
+# PS2-ELF-Recomp-SDK v0.6.4
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -17,7 +17,7 @@ ELF32 / ISO9660 -> ElfAnalyzer -> R5900Decoder -> FunctionAnalyzer (CFG + Xrefs)
 | Module | Status | Notes |
 |--------|--------|-------|
 | `compiler/elf` | Implemented | ELF32 LE MIPS loader, program/section headers, symbols, relocations |
-| `runtime/cdvd` | Implemented | ISO9660 parser, directory traversal, file extraction, `SYSTEM.CNF` |
+| `runtime/cdvd` | Implemented | ISO9660 parser for cooked ISO 2048-byte sectors and raw BIN 2352/2448-byte sectors (Mode 1/Mode 2), directory traversal, file extraction, `SYSTEM.CNF` |
 | `compiler/mips` | Implemented (core + MMI) | R5900 decoder & disassembler with explicit unsupported diagnostics |
 | `compiler/analysis` | Implemented | CFG predecessors, function discovery, xrefs, recursion, jump-table hints |
 | `compiler/ir` | Implemented | Typed linear IR with safe `O0`/`O1`/`O2` passes |
@@ -38,19 +38,27 @@ ELF32 / ISO9660 -> ElfAnalyzer -> R5900Decoder -> FunctionAnalyzer (CFG + Xrefs)
 ```bash
 ps2recomp --version
 ps2recomp init --id SLUS_000.00 --region NTSC-U --title "Homebrew"
-ps2recomp inspect <file.elf|disc.iso>
+ps2recomp inspect <file.elf|disc.iso|disc.bin>
 ps2recomp analyze <file.elf>
 ps2recomp disassemble <file.elf> --limit 64
-ps2recomp recompile <file.elf> --out generated_game.cpp
+ps2recomp recompile <file.elf|disc.iso|disc.bin> --out generated_game.cpp
 ps2recomp project --id SLUS_000.00 --title "Homebrew" --out my_game_project
 ps2recomp benchmark
 ```
 
-## Verification Summary (v0.6.3)
+## Verification Summary (v0.6.4)
 
-- **Linux Release build:** verified locally with GCC 14.2.0 and `-Werror`; CLI targets `ps2recomp` and `ps2sdk` linked successfully. `ps2recomp --version` reports 0.6.3.
-- **DADDIU smoke test:** standalone decoder/interpreter test passed, including 64-bit sign extension.
-- **GoogleTest:** not verified in the offline audit environment because GoogleTest was not installed and FetchContent could not complete. CI installs `libgtest-dev` and is the required verification path.
+- **Linux Release build:** verified locally; CLI targets `ps2recomp` and `ps2sdk` linked successfully. The v0.6.4 Linux Release build completed with `PS2SDK_BUILD_TESTS=OFF` and `PS2SDK_WARNINGS_AS_ERRORS=ON` (`-Wall -Wextra -Wpedantic -Werror`).
+- **Disc input smoke tests:** generated minimal cooked ISO, raw 2352-byte Mode 1 BIN, and raw 2352-byte Mode 2/Form 1 BIN fixtures; all listed ISO9660 entries, extracted a synthetic BOOT2 ELF, and generated C++20 output through the CLI. Regression tests for cooked ISO and raw BIN were added; the GoogleTest suite itself was not run locally.
+- **GoogleTest:** not run in this verification environment. CI or a host with GoogleTest is still required for the complete unit suite.
 - **Android APK / NDK:** configured in GitHub Actions but not built in the local audit environment. Do not treat workflow configuration as proof of a successful APK.
 - **Vulkan:** current `GsVulkanBackend` is a software GS framebuffer/staging backend. It does not implement GPU GS rendering or swapchain presentation.
 - **Game compatibility:** no commercial PS2 game compatibility is claimed. Use synthetic/homebrew ELF tests first.
+
+
+## v0.6.4 — ISO and raw BIN disc input
+
+- CLI `recompile` now accepts a direct ELF32 file or a PS2 ISO/raw BIN disc image. For disc images it reads `SYSTEM.CNF`, extracts the `BOOT2` ELF, and recompiles that executable. Disc images are streamed sector-by-sector; the CLI does not load multi-gigabyte images into RAM.
+- CDVD extraction recognizes cooked 2048-byte ISO sectors and raw 2352/2448-byte BIN sectors (Mode 1 offset 16; Mode 2/Form 1 offset 24).
+- Android file classification and BOOT2 extraction accept the same raw BIN layouts; the file picker remains format-agnostic.
+- This release does **not** claim complete R5900/VU0/MMI coverage. The unsupported report remains authoritative and must be reduced by implementing and testing instruction semantics, not by suppressing diagnostics.

@@ -55,3 +55,11 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 
 ## v0.6.3
 - Pipeline diagnostics and project integration fixes.
+
+
+## v0.6.4
+
+- Added streaming support for raw PlayStation 2 BIN disc images with 2352-byte and 2448-byte sectors (Mode 1 and Mode 2/Form 1 layouts), alongside cooked 2048-byte ISO images.
+- Android binary classification probes the raw BIN PVD location and the BOOT2 extraction action now accepts ISO/BIN disc images.
+- CLI `extract`, `inspect`, and `recompile` accept PS2 BIN disc images; `recompile` extracts BOOT2 from `SYSTEM.CNF` without loading the full disc image into memory.
+- Bumped SDK version to 0.6.4 and Android versionCode to 12.
