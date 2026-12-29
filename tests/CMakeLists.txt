@@ -1,0 +1,33 @@
+include(FetchContent)
+
+find_package(GTest QUIET)
+if(NOT GTest_FOUND)
+    FetchContent_Declare(
+        googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
+    )
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+endif()
+
+add_executable(ps2sdk_unit_tests
+    unit/test_elf_parser.cpp
+    unit/test_recomp_pipeline.cpp
+)
+
+target_link_libraries(ps2sdk_unit_tests PRIVATE
+    ps2sdk_recompiler
+    ps2sdk_analysis
+    ps2sdk_mips
+    ps2sdk_elf
+    ps2sdk_cdvd
+    ps2sdk_ee
+    ps2sdk_vu
+    ps2sdk_hw_headers
+    ps2sdk_common
+    ps2sdk_warnings
+    GTest::gtest_main
+)
+
+include(GoogleTest)
+gtest_discover_tests(ps2sdk_unit_tests)

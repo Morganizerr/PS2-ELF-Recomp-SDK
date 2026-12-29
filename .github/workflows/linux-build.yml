@@ -1,0 +1,36 @@
+name: Linux Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libgtest-dev
+
+      - name: Configure (Release, Ninja)
+        run: cmake --preset linux-release
+
+      - name: Build SDK compiler and CLI
+        run: cmake --build --preset linux-release --parallel
+
+      - name: Smoke test CLI
+        run: |
+          ./build/linux-release/compiler/cli/ps2sdk --version
+          ./build/linux-release/compiler/cli/ps2sdk --help
+
+      - name: Upload Linux CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps2sdk-linux-cli
+          path: build/linux-release/compiler/cli/ps2sdk

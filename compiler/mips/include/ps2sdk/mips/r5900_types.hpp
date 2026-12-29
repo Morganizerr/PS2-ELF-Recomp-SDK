@@ -1,0 +1,85 @@
+#pragma once
+
+#include "ps2sdk/types.hpp"
+
+#include <string>
+#include <string_view>
+
+namespace ps2sdk::mips {
+
+enum class InstructionFormat {
+    Unknown,
+    RType,
+    IType,
+    JType,
+    Cop0,
+    Cop1,
+    Mmi,
+};
+
+enum class Opcode {
+    Invalid,
+    // Special / R-Type
+    Nop,
+    Sll, Srl, Sra, Sllv, Srlv, Srav,
+    Jr, Jalr, Movz, Movn, Syscall, Break, Sync,
+    Mfhi, Mthi, Mflo, Mtlo,
+    Mult, Multu, Div, Divu,
+    Add, Addu, Sub, Subu,
+    And, Or, Xor, Nor,
+    Slt, Sltu,
+    Dadd, Daddu, Dsub, Dsubu, Dsll, Dsrl, Dsra,
+    Dsll32, Dsrl32, Dsra32,
+    // I-Type
+    Beq, Bne, Blez, Bgtz, Bltz, Bgez,
+    Beql, Bnel, Blezl, Bgtzl,
+    Addi, Addiu, Slti, Sltiu,
+    Andi, Ori, Xori, Lui,
+    Lb, Lh, Lw, Lbu, Lhu, Ld, Lq,
+    Sb, Sh, Sw, Sd, Sq,
+    // J-Type
+    J, Jal,
+    // COP0
+    Mfc0, Mtc0, Eret, Ei, Di,
+    // COP1 (FPU single-precision subset)
+    Mfc1, Mtc1, Cfc1, Ctc1, AddS, SubS, MulS, DivS, MovS, AddaS,
+    // R5900 MMI (128-bit SIMD integer subset)
+    Paddw, Padduw, Psubw, Pand, Por, Pxor, Pnor, Pcpyld, Pcpyud,
+};
+
+struct DecodedInstruction {
+    GuestAddress pc = 0;
+    u32 raw = 0;
+    Opcode opcode = Opcode::Invalid;
+    InstructionFormat format = InstructionFormat::Unknown;
+    u8 rs = 0;
+    u8 rt = 0;
+    u8 rd = 0;
+    u8 sa = 0;
+    u8 fs = 0;
+    u8 ft = 0;
+    u8 fd = 0;
+    i16 imm = 0;
+    u16 uimm = 0;
+    u32 target = 0;  // Resolved J/JAL target or PC-relative branch target
+    bool is_branch = false;
+    bool is_branch_likely = false;
+    bool has_delay_slot = false;
+    bool is_unconditional_jump = false;
+    bool is_call = false;
+    bool is_return = false;
+    bool is_supported = false;
+    std::string note;
+};
+
+constexpr std::string_view GprName(u8 reg) noexcept {
+    constexpr std::string_view kNames[32] = {
+        "$zero", "$at", "$v0", "$v1", "$a0", "$a1", "$a2", "$a3",
+        "$t0", "$t1", "$t2", "$t3", "$t4", "$t5", "$t6", "$t7",
+        "$s0", "$s1", "$s2", "$s3", "$s4", "$s5", "$s6", "$s7",
+        "$t8", "$t9", "$k0", "$k1", "$gp", "$sp", "$fp", "$ra"
+    };
+    return reg < 32 ? kNames[reg] : "$inv";
+}
+
+}  // namespace ps2sdk::mips
