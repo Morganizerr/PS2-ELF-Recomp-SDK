@@ -57,6 +57,14 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.6.6
+
+- **COP1.S FPU multiply-accumulate & min/max:** Added `SUBA.S` (`0x19`), `MULA.S` (`0x1A`), `MADD.S` (`0x1C`), `MSUB.S` (`0x1D`), `MADDA.S` (`0x1E`), `MSUBA.S` (`0x1F`), `MAX.S` (`0x28`), and `MIN.S` (`0x29`) in decoder, disassembler, `EeRuntime`, and C++20 code generator.
+- **MMI0 / MMI1 & MMI shifts:** Added `PCGTW`/`PCGTH`/`PCGTB`, `PCEQW`/`PCEQH`/`PCEQB`, `PMAXH`/`PMINH`, `PADDSW`/`PSUBSW`/`PADDSH`/`PSUBSH`/`PADDSB`/`PSUBSB`, `PEXTLW`/`PEXTLH`/`PEXTLB`, `PEXTUW`/`PEXTUH`/`PEXTUB`, `PPACW`/`PPACH`/`PPACB`, `QFSRV` (uses `SA` register), and `PSLLH`/`PSRLH`/`PSRAH`/`PSLLW`/`PSRLW`/`PSRAW`.
+- **Android Traps report breakdown:** Updated `android/native/native_bridge.cpp` (`FormatUnsupported`) to print `Confirmed code`, `Probable code`, `Unknown region`, and `Excluded data regions` / bytes at the top of the Traps view.
+- **Regression tests:** Added `tests/unit/test_v066_mmi_fpu.cpp` verifying exact real-world encodings from `extracted_boot2.elf`.
+- Bumped SDK version to `0.6.6` and Android `versionCode` to `14`.
+
 ## v0.6.5
 
 - **ELF-aware code vs data analysis:** `ElfAnalyzer` now prefers `SHF_ALLOC | SHF_EXECINSTR` section headers (`ConfirmedCode`) before falling back to `PT_LOAD | PF_X` segments (`ProbableCode`) for stripped ELFs, excluding non-executable allocated data sections (`.rodata`/`.data`/strings/constants) into `excluded_data_regions`.

@@ -202,6 +202,12 @@ public:
     void ExecMmiPnor(u8 rd, u8 rs, u8 rt) noexcept;
     void ExecMmiPcpyld(u8 rd, u8 rs, u8 rt) noexcept;
     void ExecMmiPcpyud(u8 rd, u8 rs, u8 rt) noexcept;
+    void ExecMmiExt(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
+    void ExecMmiPac(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
+    void ExecMmiCmp(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
+    void ExecMmiSat(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
+    void ExecMmiQfsrv(u8 rd, u8 rs, u8 rt) noexcept;
+    void ExecMmiShift(u8 rd, u8 rt, u8 sa, u8 subop) noexcept;
 
     // Memory access (Main RAM & Scratchpad)
     [[nodiscard]] u8 Read8(GuestAddress addr) const;

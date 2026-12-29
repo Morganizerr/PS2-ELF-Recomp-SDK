@@ -19,6 +19,7 @@ add_executable(ps2sdk_unit_tests
     unit/test_v061_fixes.cpp
     unit/test_disc_bin.cpp
     unit/test_v065_accuracy.cpp
+    unit/test_v066_mmi_fpu.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

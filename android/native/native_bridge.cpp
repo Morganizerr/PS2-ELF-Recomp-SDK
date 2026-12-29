@@ -159,8 +159,13 @@ std::string FormatDisassembly(const std::vector<ps2sdk::u8>& bytes, const ps2sdk
 std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp) {
     std::ostringstream oss;
     oss << "=== Unsupported R5900 Instruction Report ===\n"
-        << "Translated:  " << recomp.translated_instructions << "\n"
-        << "Unsupported: " << recomp.unsupported_instructions << "\n\n";
+        << "Translated:            " << recomp.translated_instructions << "\n"
+        << "Unsupported:           " << recomp.unsupported_instructions << "\n"
+        << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
+        << "  Probable code:       " << recomp.probable_unsupported << "\n"
+        << "  Unknown region:      " << recomp.unknown_unsupported << "\n"
+        << "Excluded data regions: " << recomp.excluded_data_regions
+        << " (" << recomp.excluded_data_bytes << " bytes)\n\n";
     if (recomp.unsupported_report.empty()) {
         oss << "All instructions in this ELF were decoded/translated with zero traps.\n";
         return oss.str();
@@ -200,8 +205,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.5 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.6.5 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.6 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.6.6 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

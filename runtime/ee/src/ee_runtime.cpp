@@ -821,6 +821,14 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::NegS:    SetFpr(d.fd, -GetFpr(d.fs)); return true;
         case mips::Opcode::MovS:    SetFpr(d.fd, GetFpr(d.fs)); return true;
         case mips::Opcode::AddaS:   fpu_acc_ = GetFpr(d.fs) + GetFpr(d.ft); return true;
+        case mips::Opcode::SubaS:   fpu_acc_ = GetFpr(d.fs) - GetFpr(d.ft); return true;
+        case mips::Opcode::MulaS:   fpu_acc_ = GetFpr(d.fs) * GetFpr(d.ft); return true;
+        case mips::Opcode::MaddS:   SetFpr(d.fd, fpu_acc_ + GetFpr(d.fs) * GetFpr(d.ft)); return true;
+        case mips::Opcode::MsubS:   SetFpr(d.fd, fpu_acc_ - GetFpr(d.fs) * GetFpr(d.ft)); return true;
+        case mips::Opcode::MaddaS:  fpu_acc_ = fpu_acc_ + GetFpr(d.fs) * GetFpr(d.ft); return true;
+        case mips::Opcode::MsubaS:  fpu_acc_ = fpu_acc_ - GetFpr(d.fs) * GetFpr(d.ft); return true;
+        case mips::Opcode::MaxS:    SetFpr(d.fd, GetFpr(d.fs) > GetFpr(d.ft) ? GetFpr(d.fs) : GetFpr(d.ft)); return true;
+        case mips::Opcode::MinS:    SetFpr(d.fd, GetFpr(d.fs) < GetFpr(d.ft) ? GetFpr(d.fs) : GetFpr(d.ft)); return true;
         case mips::Opcode::CvtSW: {
             i32 iv = 0;
             const float f = GetFpr(d.fs);
@@ -855,6 +863,36 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Pnor:    ExecMmiPnor(d.rd, d.rs, d.rt); return true;
         case mips::Opcode::Pcpyld:  ExecMmiPcpyld(d.rd, d.rs, d.rt); return true;
         case mips::Opcode::Pcpyud:  ExecMmiPcpyud(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pcgtw:   ExecMmiCmp(d.rd, d.rs, d.rt, 0); return true;
+        case mips::Opcode::Pcgth:   ExecMmiCmp(d.rd, d.rs, d.rt, 1); return true;
+        case mips::Opcode::Pcgtb:   ExecMmiCmp(d.rd, d.rs, d.rt, 2); return true;
+        case mips::Opcode::Pceqw:   ExecMmiCmp(d.rd, d.rs, d.rt, 3); return true;
+        case mips::Opcode::Pceqh:   ExecMmiCmp(d.rd, d.rs, d.rt, 4); return true;
+        case mips::Opcode::Pceqb:   ExecMmiCmp(d.rd, d.rs, d.rt, 5); return true;
+        case mips::Opcode::Pmaxh:   ExecMmiCmp(d.rd, d.rs, d.rt, 6); return true;
+        case mips::Opcode::Pminh:   ExecMmiCmp(d.rd, d.rs, d.rt, 7); return true;
+        case mips::Opcode::Paddsw:  ExecMmiSat(d.rd, d.rs, d.rt, 0); return true;
+        case mips::Opcode::Psubsw:  ExecMmiSat(d.rd, d.rs, d.rt, 1); return true;
+        case mips::Opcode::Paddsh:  ExecMmiSat(d.rd, d.rs, d.rt, 2); return true;
+        case mips::Opcode::Psubsh:  ExecMmiSat(d.rd, d.rs, d.rt, 3); return true;
+        case mips::Opcode::Paddsb:  ExecMmiSat(d.rd, d.rs, d.rt, 4); return true;
+        case mips::Opcode::Psubsb:  ExecMmiSat(d.rd, d.rs, d.rt, 5); return true;
+        case mips::Opcode::Pextlw:  ExecMmiExt(d.rd, d.rs, d.rt, 0); return true;
+        case mips::Opcode::Pextlh:  ExecMmiExt(d.rd, d.rs, d.rt, 1); return true;
+        case mips::Opcode::Pextlb:  ExecMmiExt(d.rd, d.rs, d.rt, 2); return true;
+        case mips::Opcode::Pextuw:  ExecMmiExt(d.rd, d.rs, d.rt, 3); return true;
+        case mips::Opcode::Pextuh:  ExecMmiExt(d.rd, d.rs, d.rt, 4); return true;
+        case mips::Opcode::Pextub:  ExecMmiExt(d.rd, d.rs, d.rt, 5); return true;
+        case mips::Opcode::Ppacw:   ExecMmiPac(d.rd, d.rs, d.rt, 0); return true;
+        case mips::Opcode::Ppach:   ExecMmiPac(d.rd, d.rs, d.rt, 1); return true;
+        case mips::Opcode::Ppacb:   ExecMmiPac(d.rd, d.rs, d.rt, 2); return true;
+        case mips::Opcode::Qfsrv:   ExecMmiQfsrv(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Psllh:   ExecMmiShift(d.rd, d.rt, d.sa, 0); return true;
+        case mips::Opcode::Psrlh:   ExecMmiShift(d.rd, d.rt, d.sa, 1); return true;
+        case mips::Opcode::Psrah:   ExecMmiShift(d.rd, d.rt, d.sa, 2); return true;
+        case mips::Opcode::Psllw:   ExecMmiShift(d.rd, d.rt, d.sa, 3); return true;
+        case mips::Opcode::Psrlw:   ExecMmiShift(d.rd, d.rt, d.sa, 4); return true;
+        case mips::Opcode::Psraw:   ExecMmiShift(d.rd, d.rt, d.sa, 5); return true;
         case mips::Opcode::Syscall: HandleSyscall(pc); return true;
         case mips::Opcode::Break:   HandleBreak(pc); return true;
         default:
@@ -1076,6 +1114,184 @@ void EeRuntime::ExecLqc2(u8 ft, GuestAddress addr) noexcept {
 
 void EeRuntime::ExecSqc2(u8 ft, GuestAddress addr) noexcept {
     Write128(addr & ~0xFu, GetCop2Vf(ft));
+}
+
+
+void EeRuntime::ExecMmiExt(u8 rd, u8 rs, u8 rt, u8 subop) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u8 ab[16]{}, bb[16]{}, ob[16]{};
+    std::memcpy(ab, &a, 16);
+    std::memcpy(bb, &b, 16);
+    if (subop == 0) {  // PEXTLW: rt[0], rs[0], rt[1], rs[1]
+        std::memcpy(ob + 0,  bb + 0, 4); std::memcpy(ob + 4,  ab + 0, 4);
+        std::memcpy(ob + 8,  bb + 4, 4); std::memcpy(ob + 12, ab + 4, 4);
+    } else if (subop == 1) {  // PEXTLH
+        for (int i = 0; i < 4; ++i) {
+            std::memcpy(ob + i * 4,     bb + i * 2, 2);
+            std::memcpy(ob + i * 4 + 2, ab + i * 2, 2);
+        }
+    } else if (subop == 2) {  // PEXTLB
+        for (int i = 0; i < 8; ++i) { ob[i * 2] = bb[i]; ob[i * 2 + 1] = ab[i]; }
+    } else if (subop == 3) {  // PEXTUW
+        std::memcpy(ob + 0,  bb + 8,  4); std::memcpy(ob + 4,  ab + 8,  4);
+        std::memcpy(ob + 8,  bb + 12, 4); std::memcpy(ob + 12, ab + 12, 4);
+    } else if (subop == 4) {  // PEXTUH
+        for (int i = 0; i < 4; ++i) {
+            std::memcpy(ob + i * 4,     bb + 8 + i * 2, 2);
+            std::memcpy(ob + i * 4 + 2, ab + 8 + i * 2, 2);
+        }
+    } else if (subop == 5) {  // PEXTUB
+        for (int i = 0; i < 8; ++i) { ob[i * 2] = bb[8 + i]; ob[i * 2 + 1] = ab[8 + i]; }
+    }
+    Reg128 out{};
+    std::memcpy(&out, ob, 16);
+    SetGpr128(rd, out);
+}
+
+void EeRuntime::ExecMmiPac(u8 rd, u8 rs, u8 rt, u8 subop) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u8 ab[16]{}, bb[16]{}, ob[16]{};
+    std::memcpy(ab, &a, 16);
+    std::memcpy(bb, &b, 16);
+    if (subop == 0) {  // PPACW
+        std::memcpy(ob + 0,  bb + 0, 4); std::memcpy(ob + 4,  bb + 8, 4);
+        std::memcpy(ob + 8,  ab + 0, 4); std::memcpy(ob + 12, ab + 8, 4);
+    } else if (subop == 1) {  // PPACH
+        for (int i = 0; i < 4; ++i) {
+            std::memcpy(ob + i * 2,     bb + i * 4, 2);
+            std::memcpy(ob + 8 + i * 2, ab + i * 4, 2);
+        }
+    } else if (subop == 2) {  // PPACB
+        for (int i = 0; i < 8; ++i) { ob[i] = bb[i * 2]; ob[8 + i] = ab[i * 2]; }
+    }
+    Reg128 out{};
+    std::memcpy(&out, ob, 16);
+    SetGpr128(rd, out);
+}
+
+void EeRuntime::ExecMmiCmp(u8 rd, u8 rs, u8 rt, u8 subop) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    Reg128 out{};
+    if (subop == 0 || subop == 3) {  // PCGTW / PCEQW
+        i32 av[4]{}, bv[4]{};
+        u32 ov[4]{};
+        std::memcpy(av, &a, 16); std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 4; ++i) {
+            const bool c = (subop == 0) ? (av[i] > bv[i]) : (av[i] == bv[i]);
+            ov[i] = c ? 0xFFFFFFFFu : 0u;
+        }
+        std::memcpy(&out, ov, 16);
+    } else if (subop == 1 || subop == 4 || subop == 6 || subop == 7) {  // PCGTH / PCEQH / PMAXH / PMINH
+        i16 av[8]{}, bv[8]{}, ov[8]{};
+        std::memcpy(av, &a, 16); std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 8; ++i) {
+            if (subop == 1) ov[i] = (av[i] > bv[i]) ? static_cast<i16>(-1) : static_cast<i16>(0);
+            else if (subop == 4) ov[i] = (av[i] == bv[i]) ? static_cast<i16>(-1) : static_cast<i16>(0);
+            else if (subop == 6) ov[i] = (av[i] > bv[i]) ? av[i] : bv[i];
+            else ov[i] = (av[i] < bv[i]) ? av[i] : bv[i];
+        }
+        std::memcpy(&out, ov, 16);
+    } else {  // PCGTB / PCEQB
+        i8 av[16]{}, bv[16]{};
+        u8 ov[16]{};
+        std::memcpy(av, &a, 16); std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 16; ++i) {
+            const bool c = (subop == 2) ? (av[i] > bv[i]) : (av[i] == bv[i]);
+            ov[i] = c ? 0xFFu : 0u;
+        }
+        std::memcpy(&out, ov, 16);
+    }
+    SetGpr128(rd, out);
+}
+
+void EeRuntime::ExecMmiSat(u8 rd, u8 rs, u8 rt, u8 subop) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    Reg128 out{};
+    auto clamp_i64 = [](i64 v, i64 lo, i64 hi) -> i64 { return v < lo ? lo : (v > hi ? hi : v); };
+    if (subop == 0 || subop == 1) {  // PADDSW / PSUBSW
+        i32 av[4]{}, bv[4]{}, ov[4]{};
+        std::memcpy(av, &a, 16); std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 4; ++i) {
+            const i64 r = (subop == 0) ? (i64(av[i]) + i64(bv[i])) : (i64(av[i]) - i64(bv[i]));
+            ov[i] = static_cast<i32>(clamp_i64(r, -2147483648LL, 2147483647LL));
+        }
+        std::memcpy(&out, ov, 16);
+    } else if (subop == 2 || subop == 3) {  // PADDSH / PSUBSH
+        i16 av[8]{}, bv[8]{}, ov[8]{};
+        std::memcpy(av, &a, 16); std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 8; ++i) {
+            const i64 r = (subop == 2) ? (i64(av[i]) + i64(bv[i])) : (i64(av[i]) - i64(bv[i]));
+            ov[i] = static_cast<i16>(clamp_i64(r, -32768LL, 32767LL));
+        }
+        std::memcpy(&out, ov, 16);
+    } else {  // PADDSB / PSUBSB
+        i8 av[16]{}, bv[16]{}, ov[16]{};
+        std::memcpy(av, &a, 16); std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 16; ++i) {
+            const i64 r = (subop == 4) ? (i64(av[i]) + i64(bv[i])) : (i64(av[i]) - i64(bv[i]));
+            ov[i] = static_cast<i8>(clamp_i64(r, -128LL, 127LL));
+        }
+        std::memcpy(&out, ov, 16);
+    }
+    SetGpr128(rd, out);
+}
+
+void EeRuntime::ExecMmiQfsrv(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);  // upper 128 bits
+    const Reg128 b = GetGpr128(rt);  // lower 128 bits
+    const u32 sh = sa_ & 0x7Fu;
+    u8 bytes[32]{};
+    std::memcpy(bytes, &b, 16);
+    std::memcpy(bytes + 16, &a, 16);
+    const u32 byte_sh = sh >> 3;
+    const u32 bit_sh = sh & 7u;
+    u8 ob[16]{};
+    for (u32 i = 0; i < 16; ++i) {
+        const u32 idx = i + byte_sh;
+        const u8 lo_b = bytes[idx];
+        const u8 hi_b = (idx + 1u < 32u) ? bytes[idx + 1u] : 0u;
+        ob[i] = static_cast<u8>((bit_sh == 0u) ? lo_b : ((lo_b >> bit_sh) | (hi_b << (8u - bit_sh))));
+    }
+    Reg128 out{};
+    std::memcpy(&out, ob, 16);
+    SetGpr128(rd, out);
+}
+
+void EeRuntime::ExecMmiShift(u8 rd, u8 rt, u8 sa, u8 subop) noexcept {
+    if (rd == 0) return;
+    const Reg128 b = GetGpr128(rt);
+    Reg128 out{};
+    if (subop < 3) {  // halfword shifts (sa & 0xF)
+        const u32 sh = sa & 0xFu;
+        u16 bv[8]{}, ov[8]{};
+        std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 8; ++i) {
+            if (subop == 0) ov[i] = static_cast<u16>(bv[i] << sh);
+            else if (subop == 1) ov[i] = static_cast<u16>(bv[i] >> sh);
+            else ov[i] = static_cast<u16>(static_cast<i16>(bv[i]) >> sh);
+        }
+        std::memcpy(&out, ov, 16);
+    } else {  // word shifts (sa & 0x1F)
+        const u32 sh = sa & 0x1Fu;
+        u32 bv[4]{}, ov[4]{};
+        std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 4; ++i) {
+            if (subop == 3) ov[i] = bv[i] << sh;
+            else if (subop == 4) ov[i] = bv[i] >> sh;
+            else ov[i] = static_cast<u32>(static_cast<i32>(bv[i]) >> sh);
+        }
+        std::memcpy(&out, ov, 16);
+    }
+    SetGpr128(rd, out);
 }
 
 }  // namespace ps2sdk::ee

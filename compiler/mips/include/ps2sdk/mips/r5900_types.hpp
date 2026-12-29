@@ -77,6 +77,7 @@ enum class Opcode {
     Mfc1, Mtc1, Cfc1, Ctc1,
     Bc1f, Bc1t, Bc1fl, Bc1tl,
     AddS, SubS, MulS, DivS, MovS, AbsS, NegS, SqrtS, AddaS,
+    SubaS, MulaS, MaddS, MsubS, MaddaS, MsubaS, MaxS, MinS,
     CvtSW, CvtWS, CEqS, CLtS, CLeS,
     // COP2 / VU0 macro recognition (decoded with category COP2)
     Qmfc2, Qmtc2, Cfc2, Ctc2, Cop2Macro,
@@ -87,6 +88,11 @@ enum class Opcode {
     Pmaxw, Pminw,
     Pand, Por, Pxor, Pnor,
     Pcpyld, Pcpyud,
+    Pcgtw, Pcgth, Pcgtb, Pceqw, Pceqh, Pceqb, Pmaxh, Pminh,
+    Paddsw, Psubsw, Paddsh, Psubsh, Paddsb, Psubsb,
+    Pextlw, Pextlh, Pextlb, Pextuw, Pextuh, Pextub,
+    Ppacw, Ppach, Ppacb, Qfsrv,
+    Psllh, Psrlh, Psrah, Psllw, Psrlw, Psraw,
 };
 
 struct DecodedInstruction {
