@@ -1,6 +1,28 @@
 # Changelog
 
+## [0.6.2] - 2026-12-30
+- Fixed GoogleTest target linkage for the VU1 runtime tests.
+- Set deterministic FetchContent extraction timestamps for GoogleTest.
+- Synchronized CMake, Android Gradle, and JNI version reporting to 0.6.2.
+- Removed the misleading fallback GPU badge when Vulkan probing is unavailable.
+- Updated implementation status and verification documentation to accurately distinguish host build success from unverified Android, tests, GPU rendering, and game compatibility.
+
+
 All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
+
+## [0.6.1] - 2026-12-30
+
+### Fixed
+- **R5900 Critical Primary Opcodes (`compiler/mips`, `compiler/ir`, `compiler/recompiler`, `runtime/ee`)**: Added decoding, disassembly, IR classification, interpreter semantics, and C++20 codegen for `0x19: DADDIU`, `0x1A: LDL`, and `0x1B: LDR`.
+- **Android JNI Linking (`android/native/CMakeLists.txt`)**: Fixed missing `compiler/ir/src/ir.cpp` and `${PS2SDK_ROOT}/compiler/ir/include`, plus added `runtime/vif/include`, `compiler/project/include`, `runtime/vu1/src/vu1_runtime.cpp`, and `runtime/vu1/include`.
+- **COP2 / VU0 Transfers (`compiler/mips`, `runtime/ee`, `compiler/recompiler`)**: Connected `CFC2`, `CTC2`, `QMFC2`, `QMTC2`, `LQC2`, and `SQC2` to `EeRuntime`'s COP2 register file (VF00 hardwired to `{0,0,0,1.0f}`, VI00 hardwired to `0`). Unsupported COP2 macro instructions remain explicitly diagnosed.
+- **Generated C++20 Clean Compilation (`compiler/recompiler/src/recompiler.cpp`)**: Emit only `goto`-referenced labels so generated `.cpp` files compile cleanly under `-Wall -Wextra -Wpedantic -Werror`.
+- **Honest Vulkan Reporting (`graphics/vulkan/include/ps2sdk/vulkan/vk_backend.hpp`)**: Removed hardcoded `supports_swapchain = true` from `GsVulkanBackend`; added `RenderStageStatus` and `DeviceCapabilities::is_gpu_backend` to distinguish software GS staging from real GPU Vulkan rendering/presentation.
+
+### Added
+- **Standalone VU1 Runtime (`runtime/vu1/`)**: Separate `ps2sdk::vu1::Vu1Runtime` module with 16 KB micro memory, 16 KB data memory, `TOP`/`TOPS`/`ITOP`/`ITOPS` VIF1 latching, `ExecuteMscal`, `RecordDma1Transfer`, and `XGKICK` callback.
+- **v0.6.1 Tests (`tests/unit/test_v061_fixes.cpp`)**: Added 5 dedicated tests covering `DADDIU`, `LDL`/`LDR`, `COP2`/`VU0`, standalone `VU1`, and honest Vulkan reporting (**33/33 tests passing**).
+- **Version Sync**: Updated consistently to `0.6.1` (`versionCode = 9` on Android).
 
 ## [0.6.0] - 2026-12-29
 

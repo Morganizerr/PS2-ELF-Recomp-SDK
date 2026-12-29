@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.6.0
+# PS2-ELF-Recomp-SDK v0.6.2
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -31,7 +31,7 @@ ELF32 / ISO9660 -> ElfAnalyzer -> R5900Decoder -> FunctionAnalyzer (CFG + Xrefs)
 | `graphics/vulkan` | Staging backend | `IVulkanBackend` + `GsVulkanBackend::RenderTestScene()` (160x120 pass) |
 | `runtime/spu2` | Partially implemented | 2 MB RAM, Sony VAG/ADPCM block decoder, ADSR release, stereo mixer |
 | `compiler/project` | Implemented | Per-game project scaffold (`game.toml`, `CMakeLists.txt`, `generated_game.cpp`) |
-| `android/` | Implemented (UI preserved) | Matte charcoal + amber-gold ARM64 Studio, 6 JNI bindings, v0.6.0 |
+| `android/` | Partially implemented | Matte charcoal + amber-gold ARM64 Studio; JNI integration present, APK build still requires CI/device verification |
 
 ## CLI Usage
 
@@ -46,8 +46,11 @@ ps2recomp project --id SLUS_000.00 --title "Homebrew" --out my_game_project
 ps2recomp benchmark
 ```
 
-## Verification Summary (v0.6.0)
+## Verification Summary (v0.6.2)
 
-- **Linux `g++ 12.2.0 -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror`:** 0 warnings, 0 errors.
-- **Unit & Differential Tests:** 28/28 passed, 0 assertion failures.
-- **Android APK / NDK / Clang CI:** Configured in `.github/workflows/`; must run on GitHub Actions (Android NDK/Gradle/Clang are not pre-installed in the offline build sandbox).
+- **Linux Release build:** verified locally with GCC 14.2.0 and `-Werror`; CLI targets `ps2recomp` and `ps2sdk` linked successfully. `ps2recomp --version` reports 0.6.2.
+- **DADDIU smoke test:** standalone decoder/interpreter test passed, including 64-bit sign extension.
+- **GoogleTest:** not verified in the offline audit environment because GoogleTest was not installed and FetchContent could not complete. CI installs `libgtest-dev` and is the required verification path.
+- **Android APK / NDK:** configured in GitHub Actions but not built in the local audit environment. Do not treat workflow configuration as proof of a successful APK.
+- **Vulkan:** current `GsVulkanBackend` is a software GS framebuffer/staging backend. It does not implement GPU GS rendering or swapchain presentation.
+- **Game compatibility:** no commercial PS2 game compatibility is claimed. Use synthetic/homebrew ELF tests first.

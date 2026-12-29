@@ -176,8 +176,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.5.1 (ARM64 + R5900 + Vulkan)");
-    return env->NewStringUTF("0.5.1 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.2 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.6.2 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -201,7 +201,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeGetGpuBadge(JNIEnv* env, jobject /* th
         if (!short_api.empty()) badge += " • Vulkan " + short_api;
         return env->NewStringUTF(badge.c_str());
     }
-    return env->NewStringUTF("ARM64 • Vulkan Ready");
+    return env->NewStringUTF("ARM64 • Vulkan probe unavailable");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

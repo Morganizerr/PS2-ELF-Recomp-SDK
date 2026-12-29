@@ -163,6 +163,21 @@ public:
     void ExecMtc1(u8 rt, u8 fs) noexcept;
     void ExecMfc1(u8 rt, u8 fs) noexcept;
 
+
+    // COP2 / VU0 register transfer bridge (VF00 hardwired to {0,0,0,1.0f}, VI00 hardwired to 0)
+    [[nodiscard]] Reg128 GetCop2Vf(u8 reg) const noexcept;
+    void SetCop2Vf(u8 reg, Reg128 val) noexcept;
+    [[nodiscard]] u32 GetCop2Ctrl(u8 reg) const noexcept;
+    void SetCop2Ctrl(u8 reg, u32 val) noexcept;
+    void ExecLdl(u8 rt, GuestAddress addr) noexcept;
+    void ExecLdr(u8 rt, GuestAddress addr) noexcept;
+    void ExecQmfc2(u8 rt, u8 fs) noexcept;
+    void ExecQmtc2(u8 rt, u8 fs) noexcept;
+    void ExecCfc2(u8 rt, u8 fs) noexcept;
+    void ExecCtc2(u8 rt, u8 fs) noexcept;
+    void ExecLqc2(u8 ft, GuestAddress addr) noexcept;
+    void ExecSqc2(u8 ft, GuestAddress addr) noexcept;
+
     // R5900 MMI 128-bit integer ops
     void ExecMmiPaddb(u8 rd, u8 rs, u8 rt) noexcept;
     void ExecMmiPaddh(u8 rd, u8 rs, u8 rt) noexcept;
@@ -239,6 +254,8 @@ private:
     std::array<Reg128, 32> gpr_{};
     std::array<u32, 32> cop0_{};
     std::array<u32, 32> cop1_ctrl_{};
+    std::array<Reg128, 32> cop2_vf_{};
+    std::array<u32, 32> cop2_ctrl_{};
     std::array<float, 32> fpr_{};
     float fpu_acc_ = 0.0f;
     bool fpu_cond_ = false;

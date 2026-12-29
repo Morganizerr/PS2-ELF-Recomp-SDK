@@ -14,6 +14,16 @@ struct DeviceCapabilities {
     bool supports_swapchain = false;
     bool supports_bc_textures = false;
     bool supports_etc2_textures = false;
+    bool is_gpu_backend = false;  // false for CPU software GS staging
+};
+
+struct RenderStageStatus {
+    bool software_gs_ready = false;
+    bool vulkan_driver_probed = false;
+    bool vulkan_device_ready = false;
+    bool vulkan_gpu_rendering_active = false;
+    bool vulkan_swapchain_present_active = false;
+    std::string status_detail;
 };
 
 struct FramePacingConfig {
@@ -24,26 +34,29 @@ struct FramePacingConfig {
 
 struct TestSceneResult {
     bool passed = false;
+    bool used_gpu_vulkan = false;  // false when executed via software GS staging
     u32 fb_width = 0;
     u32 fb_height = 0;
     u64 pixels_drawn = 0;
     u32 center_pixel_rgba = 0;
     u32 corner_pixel_rgba = 0;
+    std::string backend_label;
 };
 
-// Clean interface for the Android Vulkan GS backend (real VkDevice/VkPipeline
-// binding compiles against Vulkan-Headers in Android/desktop Vulkan builds).
+// Clean interface for Vulkan GS backends (real VkDevice/VkPipeline implementation
+// compiles on Android/desktop builds when Vulkan headers and a surface are available).
 class IVulkanBackend {
 public:
     virtual ~IVulkanBackend() = default;
     virtual bool Initialize(const FramePacingConfig& config) = 0;
     virtual void Shutdown() = 0;
     [[nodiscard]] virtual DeviceCapabilities QueryCapabilities() const = 0;
+    [[nodiscard]] virtual RenderStageStatus QueryStageStatus() const = 0;
     virtual void SubmitFrame() = 0;
 };
 
-// Concrete GS-connected presentation backend that stages GS RGBA32 framebuffers
-// for Vulkan upload (used directly on headless Linux tests and as staging layer on Android).
+// Honest CPU software GS staging backend (used on headless Linux tests and as fallback).
+// Does NOT claim GPU VkDevice rendering or swapchain presentation support.
 class GsVulkanBackend final : public IVulkanBackend {
 public:
     explicit GsVulkanBackend(gs::GsState& gs) : gs_(gs) {}
@@ -66,12 +79,26 @@ public:
 
     [[nodiscard]] DeviceCapabilities QueryCapabilities() const override {
         DeviceCapabilities caps;
-        caps.device_name = "GsVulkanStagingBackend";
-        caps.api_version = (1u << 22) | (1u << 12);  // Vulkan 1.1 target
-        caps.supports_swapchain = true;
+        caps.device_name = "GsSoftwareStagingBackend (CPU rasterizer)";
+        caps.api_version = 0;               // No live VkInstance/VkDevice in headless staging mode
+        caps.supports_swapchain = false;    // Never hardcode true without a real VkSwapchainKHR
         caps.supports_bc_textures = false;
-        caps.supports_etc2_textures = true;
+        caps.supports_etc2_textures = false;
+        caps.is_gpu_backend = false;
         return caps;
+    }
+
+    [[nodiscard]] RenderStageStatus QueryStageStatus() const override {
+        RenderStageStatus st;
+        st.software_gs_ready = initialized_ && (gs_.fb_width > 0 && gs_.fb_height > 0);
+        st.vulkan_driver_probed = false;
+        st.vulkan_device_ready = false;
+        st.vulkan_gpu_rendering_active = false;
+        st.vulkan_swapchain_present_active = false;
+        st.status_detail = initialized_
+            ? "Software GS rasterizer active; staging RGBA32 buffer only (no GPU VkDevice bound)."
+            : "Not initialized.";
+        return st;
     }
 
     void SubmitFrame() override {
@@ -80,9 +107,11 @@ public:
         ++frames_submitted_;
     }
 
-    // Renders a deterministic known test scene through GS and stages it for Vulkan upload.
+    // Renders a deterministic known test scene via software GS and stages it into staging_buffer_.
     TestSceneResult RenderTestScene(u32 width = 160, u32 height = 120) {
         TestSceneResult res;
+        res.used_gpu_vulkan = false;
+        res.backend_label = "Software GS Rasterizer + Staging Buffer";
         if (!initialized_) return res;
         gs_.ConfigureFramebuffer(width, height);
         gs_.ClearFramebuffer(0xFF141211u, 0u);  // obsidian charcoal clear

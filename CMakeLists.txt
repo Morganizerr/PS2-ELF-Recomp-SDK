@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(PS2ELFRecompSDK
-    VERSION 0.6.0
+    VERSION 0.6.2
     DESCRIPTION "Open-source PlayStation 2 static recompilation SDK targeting Android ARM64"
     LANGUAGES CXX
 )
@@ -53,6 +53,14 @@ target_include_directories(ps2sdk_vu PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/vu0/include
 )
 target_link_libraries(ps2sdk_vu PUBLIC ps2sdk_common ps2sdk_warnings)
+
+add_library(ps2sdk_vu1 STATIC
+    runtime/vu1/src/vu1_runtime.cpp
+)
+target_include_directories(ps2sdk_vu1 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/vu1/include
+)
+target_link_libraries(ps2sdk_vu1 PUBLIC ps2sdk_vu ps2sdk_common ps2sdk_warnings)
 
 add_library(ps2sdk_cdvd STATIC
     runtime/cdvd/src/iso9660_extractor.cpp

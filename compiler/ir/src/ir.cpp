@@ -14,6 +14,7 @@ bool IsPureAluWrite(mips::Opcode op) noexcept {
         case mips::Opcode::Subu:
         case mips::Opcode::Addi:
         case mips::Opcode::Addiu:
+        case mips::Opcode::Daddiu:
         case mips::Opcode::And:
         case mips::Opcode::Andi:
         case mips::Opcode::Or:
@@ -88,6 +89,8 @@ u8 GetDstGpr(const mips::DecodedInstruction& d, bool& writes) noexcept {
         case mips::Opcode::Lw:
         case mips::Opcode::Lwu:
         case mips::Opcode::Ld:
+        case mips::Opcode::Ldl:
+        case mips::Opcode::Ldr:
         case mips::Opcode::Lq:
         case mips::Opcode::Mfc0:
         case mips::Opcode::Cfc1:
@@ -109,6 +112,7 @@ IrOp ClassifyOp(const mips::DecodedInstruction& d) noexcept {
         case mips::Opcode::Sw:
         case mips::Opcode::Sd:
         case mips::Opcode::Sq:
+        case mips::Opcode::Sqc2:
         case mips::Opcode::Swl:
         case mips::Opcode::Swr:
         case mips::Opcode::Swc1:
@@ -120,10 +124,13 @@ IrOp ClassifyOp(const mips::DecodedInstruction& d) noexcept {
         case mips::Opcode::Lw:
         case mips::Opcode::Lwu:
         case mips::Opcode::Ld:
+        case mips::Opcode::Ldl:
+        case mips::Opcode::Ldr:
         case mips::Opcode::Lq:
         case mips::Opcode::Lwl:
         case mips::Opcode::Lwr:
         case mips::Opcode::Lwc1:
+        case mips::Opcode::Lqc2:
             return IrOp::Load;
         default:
             break;

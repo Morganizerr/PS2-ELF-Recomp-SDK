@@ -16,6 +16,7 @@ add_library(ps2sdk_native SHARED
     ${PS2SDK_ROOT}/compiler/recompiler/src/recompiler.cpp
     ${PS2SDK_ROOT}/runtime/ee/src/ee_runtime.cpp
     ${PS2SDK_ROOT}/runtime/vu0/src/vector_unit.cpp
+    ${PS2SDK_ROOT}/runtime/vu1/src/vu1_runtime.cpp
     ${PS2SDK_ROOT}/runtime/cdvd/src/iso9660_extractor.cpp
 )
 
@@ -33,6 +34,7 @@ target_include_directories(ps2sdk_native PRIVATE
     ${PS2SDK_ROOT}/compiler/project/include
     ${PS2SDK_ROOT}/runtime/ee/include
     ${PS2SDK_ROOT}/runtime/vu0/include
+    ${PS2SDK_ROOT}/runtime/vu1/include
     ${PS2SDK_ROOT}/runtime/dma/include
     ${PS2SDK_ROOT}/runtime/sif/include
     ${PS2SDK_ROOT}/runtime/iop/include

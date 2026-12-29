@@ -257,20 +257,16 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         d.fd = d.sa;
         if (d.rs == 0x01) {
             d.opcode = Opcode::Qmfc2;
-            d.is_supported = false;
-            d.note = "COP2 QMFC2 not yet executed in EE/VU0 bridge";
+            d.is_supported = true;
         } else if (d.rs == 0x02) {
             d.opcode = Opcode::Cfc2;
-            d.is_supported = false;
-            d.note = "COP2 CFC2 not yet executed in EE/VU0 bridge";
+            d.is_supported = true;
         } else if (d.rs == 0x05) {
             d.opcode = Opcode::Qmtc2;
-            d.is_supported = false;
-            d.note = "COP2 QMTC2 not yet executed in EE/VU0 bridge";
+            d.is_supported = true;
         } else if (d.rs == 0x06) {
             d.opcode = Opcode::Ctc2;
-            d.is_supported = false;
-            d.note = "COP2 CTC2 not yet executed in EE/VU0 bridge";
+            d.is_supported = true;
         } else {
             d.opcode = Opcode::Cop2Macro;
             d.is_supported = false;
@@ -368,6 +364,9 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         case 0x15: d.opcode = Opcode::Bnel;  d.target = BranchTarget(pc, d.imm); d.is_branch = true; d.is_branch_likely = true; d.has_delay_slot = true; break;
         case 0x16: d.opcode = Opcode::Blezl; d.target = BranchTarget(pc, d.imm); d.is_branch = true; d.is_branch_likely = true; d.has_delay_slot = true; break;
         case 0x17: d.opcode = Opcode::Bgtzl; d.target = BranchTarget(pc, d.imm); d.is_branch = true; d.is_branch_likely = true; d.has_delay_slot = true; break;
+        case 0x19: d.opcode = Opcode::Daddiu; break;
+        case 0x1A: d.opcode = Opcode::Ldl;   break;
+        case 0x1B: d.opcode = Opcode::Ldr;   break;
         case 0x1E: d.opcode = Opcode::Lq;    break;
         case 0x1F: d.opcode = Opcode::Sq;    break;
         case 0x20: d.opcode = Opcode::Lb;    break;
@@ -387,16 +386,16 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         case 0x36:
             d.opcode = Opcode::Lqc2;
             d.category = InstructionCategory::Cop2;
-            d.is_supported = false;
-            d.note = "LQC2 not yet connected to VU0 VF register file";
+            d.ft = d.rt;
+            d.is_supported = true;
             break;
         case 0x37: d.opcode = Opcode::Ld;    break;
         case 0x39: d.opcode = Opcode::Swc1;  d.ft = d.rt; break;
         case 0x3E:
             d.opcode = Opcode::Sqc2;
             d.category = InstructionCategory::Cop2;
-            d.is_supported = false;
-            d.note = "SQC2 not yet connected to VU0 VF register file";
+            d.ft = d.rt;
+            d.is_supported = true;
             break;
         case 0x3F: d.opcode = Opcode::Sd;    break;
         default:
@@ -475,6 +474,9 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Jalr:    o << "jalr " << rd << ", " << rs; break;
         case Opcode::Addi:    o << "addi " << rt << ", " << rs << ", " << d.imm; break;
         case Opcode::Addiu:   o << "addiu " << rt << ", " << rs << ", " << d.imm; break;
+        case Opcode::Daddiu:  o << "daddiu " << rt << ", " << rs << ", " << d.imm; break;
+        case Opcode::Ldl:     o << "ldl " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Ldr:     o << "ldr " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Slti:    o << "slti " << rt << ", " << rs << ", " << d.imm; break;
         case Opcode::Sltiu:   o << "sltiu " << rt << ", " << rs << ", " << d.imm; break;
         case Opcode::Andi:    o << "andi " << rt << ", " << rs << ", " << Hex32(d.uimm); break;

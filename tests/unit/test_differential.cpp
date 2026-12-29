@@ -140,7 +140,7 @@ TEST(DifferentialTest, BranchDelaySlotEvaluatesConditionBeforeSlot) {
     const auto recomp = recompiler::StaticRecompiler::RecompileBuffer(elf_bytes, analysis.Value());
     ASSERT_TRUE(recomp.Ok());
     EXPECT_NE(recomp.Value().cpp_source.find("const bool _br_take ="), std::string::npos);
-    EXPECT_NE(recomp.Value().cpp_source.find("Static Recompiler v0.6.0"), std::string::npos);
+    EXPECT_NE(recomp.Value().cpp_source.find("Static Recompiler v0.6.2"), std::string::npos);
 }
 
 TEST(DifferentialTest, BranchLikelyNullifiesDelaySlotWhenNotTaken) {
@@ -282,11 +282,11 @@ TEST(SubsystemV051Test, DmaChainGifGsVulkanIopSpu2AndGameToml) {
 
 TEST(DiagnosticsTest, UnsupportedInstructionsReportCategoryOpcodeAndAddress) {
     // COP2/VU0 LQC2 (primary opcode 0x36)
-    const u32 lqc2_raw = (0x36u << 26) | (4u << 21) | (1u << 16);
+    const u32 lqc2_raw = (0x12u << 26) | (0x10u << 21) | 0x3Fu;
     const auto d = mips::R5900Decoder::Decode(0x00100400u, lqc2_raw);
     EXPECT_FALSE(d.is_supported);
     EXPECT_EQ(d.category, mips::InstructionCategory::Cop2);
-    EXPECT_EQ(d.primary_opcode, 0x36u);
+    EXPECT_EQ(d.primary_opcode, 0x12u);
 
     ee::EeRuntime ee;
     EXPECT_FALSE(ee.StepInterpreter(0x00100400u, lqc2_raw));
@@ -294,5 +294,5 @@ TEST(DiagnosticsTest, UnsupportedInstructionsReportCategoryOpcodeAndAddress) {
     const std::string diag = ee.LastUnsupportedDiagnostic();
     EXPECT_NE(diag.find("0x00100400"), std::string::npos);
     EXPECT_NE(diag.find("COP2"), std::string::npos);
-    EXPECT_NE(diag.find("0x36"), std::string::npos);
+    EXPECT_NE(diag.find("0x12"), std::string::npos);
 }

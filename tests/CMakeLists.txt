@@ -5,6 +5,7 @@ if(NOT GTest_FOUND)
     FetchContent_Declare(
         googletest
         URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     )
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
@@ -15,6 +16,7 @@ add_executable(ps2sdk_unit_tests
     unit/test_recomp_pipeline.cpp
     unit/test_differential.cpp
     unit/test_v060_subsystems.cpp
+    unit/test_v061_fixes.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE
@@ -25,6 +27,7 @@ target_link_libraries(ps2sdk_unit_tests PRIVATE
     ps2sdk_cdvd
     ps2sdk_ee
     ps2sdk_vu
+    ps2sdk_vu1
     ps2sdk_hw_headers
     ps2sdk_common
     ps2sdk_warnings

@@ -30,6 +30,9 @@ void EeRuntime::Reset() {
     gpr_.fill(Reg128{});
     cop0_.fill(0);
     cop1_ctrl_.fill(0);
+    cop2_vf_.fill(Reg128{});
+    cop2_vf_[0].hi = 0x3F80000000000000ull;  // w = 1.0f
+    cop2_ctrl_.fill(0);
     fpr_.fill(0.0f);
     fpu_acc_ = 0.0f;
     fpu_cond_ = false;
@@ -661,6 +664,15 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Mtlo1:  lo1_ = GetGprU64(d.rs); return true;
         case mips::Opcode::Addi:
         case mips::Opcode::Addiu:  SetGprU32(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Daddiu: SetGprU64(d.rt, GetGprU64(d.rs) + static_cast<u64>(static_cast<i64>(d.imm))); return true;
+        case mips::Opcode::Ldl:    ExecLdl(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Ldr:    ExecLdr(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Qmfc2:  ExecQmfc2(d.rt, d.fs); return true;
+        case mips::Opcode::Qmtc2:  ExecQmtc2(d.rt, d.fs); return true;
+        case mips::Opcode::Cfc2:   ExecCfc2(d.rt, d.fs); return true;
+        case mips::Opcode::Ctc2:   ExecCtc2(d.rt, d.fs); return true;
+        case mips::Opcode::Lqc2:   ExecLqc2(d.ft, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Sqc2:   ExecSqc2(d.ft, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
         case mips::Opcode::Slti:   SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
         case mips::Opcode::Sltiu:  SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
         case mips::Opcode::Andi:   SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;
@@ -950,6 +962,77 @@ bool EeRuntime::LoadState(const EeSnapshot& snap) {
         main_ram_ = snap.main_ram;
     }
     return true;
+}
+
+
+Reg128 EeRuntime::GetCop2Vf(u8 reg) const noexcept {
+    if (reg == 0 || reg >= 32) {
+        return Reg128{0ull, 0x3F80000000000000ull};  // VF00 = {0,0,0,1.0f}
+    }
+    return cop2_vf_[reg];
+}
+
+void EeRuntime::SetCop2Vf(u8 reg, Reg128 val) noexcept {
+    if (reg == 0 || reg >= 32) return;
+    cop2_vf_[reg] = val;
+}
+
+u32 EeRuntime::GetCop2Ctrl(u8 reg) const noexcept {
+    if (reg == 0 || reg >= 32) return 0u;  // VI00 hardwired to 0
+    return cop2_ctrl_[reg];
+}
+
+void EeRuntime::SetCop2Ctrl(u8 reg, u32 val) noexcept {
+    if (reg == 0 || reg >= 32) return;
+    cop2_ctrl_[reg] = (reg < 16) ? (val & 0xFFFFu) : val;
+}
+
+// MIPS64 little-endian unaligned doubleword load left (LDL)
+void EeRuntime::ExecLdl(u8 rt, GuestAddress addr) noexcept {
+    if (rt == 0) return;
+    const u32 shift = (addr & 7u) * 8u;
+    const u64 mem = Read64(addr & ~7u);
+    const u64 reg = GetGprU64(rt);
+    const u64 mask = (shift == 56) ? 0ull : (0x00FFFFFFFFFFFFFFull >> shift);
+    const u64 merged = (reg & mask) | (mem << (56u - shift));
+    SetGprU64(rt, merged);
+}
+
+// MIPS64 little-endian unaligned doubleword load right (LDR)
+void EeRuntime::ExecLdr(u8 rt, GuestAddress addr) noexcept {
+    if (rt == 0) return;
+    const u32 shift = (addr & 7u) * 8u;
+    const u64 mem = Read64(addr & ~7u);
+    const u64 reg = GetGprU64(rt);
+    const u64 mask = (shift == 0) ? 0ull : (0xFFFFFFFFFFFFFFFFull << (64u - shift));
+    const u64 merged = (reg & mask) | (mem >> shift);
+    SetGprU64(rt, merged);
+}
+
+void EeRuntime::ExecQmfc2(u8 rt, u8 fs) noexcept {
+    if (rt == 0) return;
+    SetGpr128(rt, GetCop2Vf(fs));
+}
+
+void EeRuntime::ExecQmtc2(u8 rt, u8 fs) noexcept {
+    SetCop2Vf(fs, GetGpr128(rt));
+}
+
+void EeRuntime::ExecCfc2(u8 rt, u8 fs) noexcept {
+    if (rt == 0) return;
+    SetGprU32(rt, GetCop2Ctrl(fs));
+}
+
+void EeRuntime::ExecCtc2(u8 rt, u8 fs) noexcept {
+    SetCop2Ctrl(fs, GetGprU32(rt));
+}
+
+void EeRuntime::ExecLqc2(u8 ft, GuestAddress addr) noexcept {
+    SetCop2Vf(ft, Read128(addr & ~0xFu));
+}
+
+void EeRuntime::ExecSqc2(u8 ft, GuestAddress addr) noexcept {
+    Write128(addr & ~0xFu, GetCop2Vf(ft));
 }
 
 }  // namespace ps2sdk::ee
