@@ -57,6 +57,13 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.7.2
+- **CFG Reachability Analysis (`compiler/analysis/include/ps2sdk/analysis/reachability.hpp`)**: non-destructive BFS worklist seeded from ELF `entry`, R5900 function prologues (`addiu $sp, $sp, -N`, 16-byte aligned), and direct `JAL` targets; accurately follows branches, jumps, and delay slots to separate true reachable code from embedded float/ASCII/jump-table data in `.text`.
+- **Per-Trap PC & ±2 Instruction Context (`android/native/native_bridge.cpp`)**: upgraded Traps report with `CFG Reachability` breakdown, `Most frequent REACHABLE unsupported encodings`, and `Top Trap Context (±2 Neighboring Instructions)` blocks showing exact `PC` and decoded neighboring words.
+- **Multi-File CMake Project Export (`.zip`)**: added `File → Export CMake Project (.zip)...` in Android UI, splitting recompiled C++20 output into ~1,500-line `src/regions/region_*.cpp` files alongside `CMakeLists.txt`, `include/regions.hpp`, `src/main.cpp`, `project.json`, `README.md`, and `reports/traps_report.txt`.
+- Added unit test `tests/unit/test_v072_reachability.cpp` (PASS: `reachable=8, total=10, seeds=3`).
+- Bumped SDK version to `0.7.2` and Android `versionCode` to `20`.
+
 ## v0.7.1
 - Fixed top-left logo rendering using `ColorMatrixColorFilter` grayscale (`saturation = 0f`) instead of `PorterDuff.Mode.SRC_ATOP` so icon detail remains sharp in monochrome.
 - Refined `Export .cpp` primary toolbar button from bright white to subtle elevated matte charcoal (`#323232`) with crisp `#6E6E6E` border and `#F4F4F4` text.

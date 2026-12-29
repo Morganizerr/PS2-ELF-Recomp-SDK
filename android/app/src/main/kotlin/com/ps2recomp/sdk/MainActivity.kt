@@ -36,6 +36,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.7.1).
@@ -85,9 +87,10 @@ class MainActivity : AppCompatActivity() {
     private var activeTab: Int = 0
     private var lastExportText: String = ""
     private var lastTrapsReport: String = ""
+    private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.7.1"
+    private var sdkVer: String = "0.7.2"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -500,14 +503,16 @@ class MainActivity : AppCompatActivity() {
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "Open ISO / BIN / ELF...")
             menu.add(0, 2, 1, "Export C++20 (.cpp)...")
-            menu.add(0, 3, 2, "Export Traps Report (.txt)...")
-            menu.add(0, 4, 3, "Reset to Demo ELF")
+            menu.add(0, 3, 2, "Export CMake Project (.zip)...")
+            menu.add(0, 4, 3, "Export Traps Report (.txt)...")
+            menu.add(0, 5, 4, "Reset to Demo ELF")
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> openFilePicker()
                     2 -> exportCpp()
-                    3 -> exportTrapsReport()
-                    4 -> resetToDemo()
+                    3 -> exportProjectZip()
+                    4 -> exportTrapsReport()
+                    5 -> resetToDemo()
                 }
                 true
             }
@@ -1116,6 +1121,173 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun exportProjectZip() {
+        val path = selectedFilePath
+        showSingleLoading("Export CMake Project", "Generating split C++20 regions & CMakeLists.txt...")
+        worker.execute {
+            val generated = nativeExportCpp(path)
+            if (generated.startsWith("Error:")) {
+                runOnUiThread { showSingleMessage("Project Export Error", generated) }
+                return@execute
+            }
+            val report = if (lastTrapsReport.isNotEmpty()) lastTrapsReport else nativeInspectTab(path, 3)
+            lastTrapsReport = report
+            pendingProjectCpp = generated
+            runOnUiThread {
+                val slug = makeProjectSlug()
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_TITLE, "${slug}_cmake_v$sdkVer.zip")
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_SAVE_PROJECT_ZIP)
+            }
+        }
+    }
+
+    private fun makeProjectSlug(): String {
+        val base = if (selectedGameTitle.isNotBlank()) selectedGameTitle else "ps2_game"
+        return base.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .ifEmpty { "ps2_game" }
+    }
+
+    private fun writeProjectZip(uri: Uri, cppSource: String, trapsReport: String): Pair<Int, Long> {
+        val slug = makeProjectSlug()
+        val declRegex = Regex("^void\\s+(region_[0-9a-fA-F]+)\\s*\\(", RegexOption.MULTILINE)
+        val regionNames = declRegex.findAll(cppSource).map { it.groupValues[1] }.distinct().toList()
+
+        // Split cppSource cleanly on `void region_` boundaries into ~1500-line chunks
+        val chunks = mutableListOf<String>()
+        val current = StringBuilder()
+        var currentLines = 0
+        for (line in cppSource.lineSequence()) {
+            if (line.startsWith("void region_") && currentLines >= 1500) {
+                chunks.add(current.toString())
+                current.clear()
+                currentLines = 0
+            }
+            current.append(line).append('\n')
+            currentLines++
+        }
+        if (current.isNotEmpty()) chunks.add(current.toString())
+        if (chunks.isEmpty()) chunks.add(cppSource)
+
+        var totalBytes = 0L
+        contentResolver.openOutputStream(uri)?.use { rawOut ->
+            ZipOutputStream(rawOut).use { zos ->
+                fun putText(entryPath: String, content: String) {
+                    val data = content.toByteArray(Charsets.UTF_8)
+                    zos.putNextEntry(ZipEntry("$slug/$entryPath"))
+                    zos.write(data)
+                    zos.closeEntry()
+                    totalBytes += data.size
+                }
+
+                // Split region files
+                val regionFiles = mutableListOf<String>()
+                chunks.forEachIndexed { idx, body ->
+                    val name = "src/regions/region_%04d.cpp".format(idx + 1)
+                    regionFiles.add(name)
+                    val wrapped = buildString {
+                        append("// Auto-generated by PS2 ELF Recomp SDK v$sdkVer\n")
+                        append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n")
+                        append("#include <cmath>\n\n")
+                        append("namespace ps2_game {\n")
+                        append(body)
+                        if (!body.contains("}  // namespace ps2_game") && !body.contains("} // namespace ps2_game")) {
+                            append("\n}  // namespace ps2_game\n")
+                        }
+                    }
+                    putText(name, wrapped)
+                }
+
+                // include/regions.hpp
+                val header = buildString {
+                    append("#pragma once\n\n")
+                    append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n\n")
+                    append("namespace ps2_game {\n")
+                    regionNames.forEach { fn ->
+                        append("void $fn(ps2sdk::ee::EeRuntime& ee);\n")
+                    }
+                    append("}  // namespace ps2_game\n")
+                }
+                putText("include/regions.hpp", header)
+
+                // src/main.cpp
+                val entryFn = regionNames.firstOrNull() ?: "region_100000"
+                val mainCpp = buildString {
+                    append("#include \"regions.hpp\"\n")
+                    append("#include <iostream>\n\n")
+                    append("int main() {\n")
+                    append("    ps2sdk::ee::EeRuntime ee;\n")
+                    append("    std::cout << \"PS2 Recomp Project: $slug (SDK v$sdkVer)\\n\";\n")
+                    append("    // Entry region stub — connect runtime subsystems (DMAC/GS/VIF/Vulkan) here.\n")
+                    append("    ps2_game::$entryFn(ee);\n")
+                    append("    return 0;\n")
+                    append("}\n")
+                }
+                putText("src/main.cpp", mainCpp)
+
+                // CMakeLists.txt
+                val cmake = buildString {
+                    append("cmake_minimum_required(VERSION 3.20)\n")
+                    append("project(${slug}_recomp LANGUAGES CXX)\n\n")
+                    append("set(CMAKE_CXX_STANDARD 20)\n")
+                    append("set(CMAKE_CXX_STANDARD_REQUIRED ON)\n\n")
+                    append("add_executable(${slug}_recomp\n")
+                    append("    src/main.cpp\n")
+                    regionFiles.forEach { rf -> append("    $rf\n") }
+                    append(")\n\n")
+                    append("target_include_directories(${slug}_recomp PRIVATE\n")
+                    append("    \${CMAKE_CURRENT_SOURCE_DIR}/include\n")
+                    append("    # Point to PS2-ELF-Recomp-SDK runtime/ee/include here\n")
+                    append(")\n")
+                }
+                putText("CMakeLists.txt", cmake)
+
+                // project.json
+                val safeTitle = (if (selectedGameTitle.isNotBlank()) selectedGameTitle else slug).replace("\"", "\\\"")
+                val safeElf = selectedBootElfName.replace("\"", "\\\"")
+                val json = buildString {
+                    append("{\n")
+                    append("  \"sdk_version\": \"$sdkVer\",\n")
+                    append("  \"project_slug\": \"$slug\",\n")
+                    append("  \"game_title\": \"$safeTitle\",\n")
+                    append("  \"boot_elf\": \"$safeElf\",\n")
+                    append("  \"region_files\": ${chunks.size},\n")
+                    append("  \"region_functions\": ${regionNames.size},\n")
+                    append("  \"translated_instructions\": \"$lastTranslatedCount\",\n")
+                    append("  \"unsupported_traps\": \"$lastTrapCount\"\n")
+                    append("}\n")
+                }
+                putText("project.json", json)
+
+                // README.md
+                val readme = buildString {
+                    append("# $safeTitle — Recompiled Project (SDK v$sdkVer)\n\n")
+                    append("- Boot ELF: `$safeElf`\n")
+                    append("- Split region files: `${chunks.size}` (`src/regions/region_*.cpp`)\n")
+                    append("- Functions declared: `${regionNames.size}` (`include/regions.hpp`)\n")
+                    append("- Traps report: `reports/traps_report.txt`\n\n")
+                    append("## Build\n")
+                    append("Point `CMakeLists.txt` include path to your local `PS2-ELF-Recomp-SDK/runtime/ee/include`, then:\n")
+                    append("```bash\n")
+                    append("cmake -B build -DCMAKE_BUILD_TYPE=Release\n")
+                    append("cmake --build build -j\n")
+                    append("```\n")
+                }
+                putText("README.md", readme)
+
+                // reports/traps_report.txt
+                putText("reports/traps_report.txt", trapsReport)
+            }
+        }
+        return chunks.size to totalBytes
+    }
+
     private fun showSingleMessage(title: String, message: String) {
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
@@ -1203,6 +1375,26 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread { showSingleMessage("Export Error", "Error exporting file: ${e.message}") }
                 }
             }
+        } else if (requestCode == REQ_SAVE_PROJECT_ZIP) {
+            val cpp = pendingProjectCpp
+            val report = lastTrapsReport
+            showSingleLoading("Writing Project ZIP", "Packing split C++20 regions, CMakeLists.txt & traps report...")
+            worker.execute {
+                try {
+                    val (chunkCount, totalBytes) = writeProjectZip(uri, cpp, report)
+                    runOnUiThread {
+                        showSingleMessage(
+                            "CMake Project Exported",
+                            "Saved multi-file project archive (${formatSize(totalBytes)} uncompressed)\n" +
+                                "• Split C++20 files: $chunkCount\n" +
+                                "• Includes: CMakeLists.txt, include/regions.hpp, src/main.cpp, project.json, reports/traps_report.txt"
+                        )
+                        updateStatusBar("Exported project .zip")
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { showSingleMessage("Project Export Error", "Error writing zip: ${e.message}") }
+                }
+            }
         } else if (requestCode == REQ_SAVE_TRAPS) {
             val content = lastTrapsReport
             worker.execute {
@@ -1273,6 +1465,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PICK_FILE = 1001
         private const val REQ_SAVE_CPP = 1002
         private const val REQ_SAVE_TRAPS = 1003
+        private const val REQ_SAVE_PROJECT_ZIP = 1004
         init { System.loadLibrary("ps2sdk_native") }
     }
 }

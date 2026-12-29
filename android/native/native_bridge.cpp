@@ -1,5 +1,6 @@
 #include <jni.h>
 
+#include "ps2sdk/analysis/reachability.hpp"
 #include "ps2sdk/cdvd/iso9660_extractor.hpp"
 #include "ps2sdk/ee/ee_runtime.hpp"
 #include "ps2sdk/elf/elf_analyzer.hpp"
@@ -200,22 +201,64 @@ HeuristicTag ClassifyUnsupportedWord(ps2sdk::u32 raw) {
     return {HeuristicKind::LikelyCode, "CODE"};
 }
 
-std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp) {
+void AppendTrapContext(
+    std::ostringstream& oss,
+    const ps2sdk::analysis::ReachabilityResult& reach,
+    ps2sdk::GuestAddress pc) {
+    for (int delta = -2; delta <= 2; ++delta) {
+        const auto cur_pc = static_cast<ps2sdk::GuestAddress>(
+            static_cast<ps2sdk::i64>(pc) + static_cast<ps2sdk::i64>(delta) * 4);
+        const auto it = reach.insn_map.find(cur_pc);
+        if (it == reach.insn_map.end()) continue;
+        const auto d = ps2sdk::mips::R5900Decoder::Decode(cur_pc, it->second);
+        oss << (delta == 0 ? "  > " : "    ")
+            << "0x" << std::hex << std::setw(8) << std::setfill('0') << cur_pc
+            << "  " << std::setw(8) << it->second << std::dec
+            << "  " << ps2sdk::mips::R5900Decoder::Disassemble(d);
+        if (delta == 0 && !d.is_supported && !d.note.empty()) {
+            oss << "  ; " << d.note;
+        }
+        oss << "\n";
+    }
+}
+
+std::string FormatUnsupported(
+    std::span<const ps2sdk::u8> elf_bytes,
+    const ps2sdk::elf::ElfAnalysisResult& analysis,
+    const ps2sdk::recompiler::RecompileOutput& recomp) {
     std::ostringstream oss;
+    const auto reach = ps2sdk::analysis::ReachabilityAnalyzer::Analyze(elf_bytes, analysis);
+
     std::size_t likely_code_total = 0;
     std::size_t likely_float_total = 0;
     std::size_t likely_ascii_total = 0;
     std::size_t likely_mask_total = 0;
+    std::size_t reachable_traps = 0;
+    std::size_t unreachable_traps = 0;
 
     std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> frequency;
     std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> code_frequency;
+    std::map<std::pair<ps2sdk::u32, std::string>, std::size_t> reachable_frequency;
+    std::map<std::pair<ps2sdk::u32, std::string>, ps2sdk::GuestAddress> first_pc;
+
     for (const auto& item : recomp.unsupported_report) {
-        ++frequency[{item.raw, item.reason}];
+        const auto key = std::make_pair(item.raw, item.reason);
+        ++frequency[key];
+        if (first_pc.find(key) == first_pc.end()) {
+            first_pc[key] = item.pc;
+        }
+        const bool is_reach = reach.IsReachable(item.pc);
+        if (is_reach) {
+            ++reachable_traps;
+            ++reachable_frequency[key];
+        } else {
+            ++unreachable_traps;
+        }
         const auto tag = ClassifyUnsupportedWord(item.raw);
         switch (tag.kind) {
             case HeuristicKind::LikelyCode:
                 ++likely_code_total;
-                ++code_frequency[{item.raw, item.reason}];
+                ++code_frequency[key];
                 break;
             case HeuristicKind::LikelyFloat:
                 ++likely_float_total;
@@ -230,7 +273,7 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.7.2) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -238,6 +281,14 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
         << "  Unknown region:      " << recomp.unknown_unsupported << "\n"
         << "Excluded data regions: " << recomp.excluded_data_regions
         << " (" << recomp.excluded_data_bytes << " bytes)\n"
+        << "CFG Reachability (non-destructive):\n"
+        << "  Seeds:               " << reach.TotalSeeds()
+        << " (entry=" << reach.entry_seeds
+        << ", prologues=" << reach.prologue_seeds
+        << ", jal=" << reach.jal_seeds << ")\n"
+        << "  Reachable insns:     " << reach.reachable_pcs.size() << "\n"
+        << "  Reachable traps:     " << reachable_traps << "\n"
+        << "  Unreachable traps:   " << unreachable_traps << "\n"
         << "Heuristic breakdown (non-destructive):\n"
         << "  Likely real code:    " << likely_code_total << "\n"
         << "  Likely embedded data:" << " " << likely_data_total
@@ -261,16 +312,56 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
     };
 
     oss << "Unique unsupported encodings/reasons: " << frequency.size() << "\n";
+
+    const auto& priority_map = !reachable_frequency.empty() ? reachable_frequency : code_frequency;
+    const auto priority_ranked = sort_ranked(priority_map);
+    if (!reachable_frequency.empty()) {
+        oss << "Most frequent REACHABLE unsupported encodings (true CFG code paths):\n";
+        const std::size_t r_limit = std::min<std::size_t>(priority_ranked.size(), 15);
+        for (std::size_t i = 0; i < r_limit; ++i) {
+            const auto& entry = priority_ranked[i];
+            const auto tag = ClassifyUnsupportedWord(entry.first.first);
+            const auto pc = first_pc[entry.first];
+            oss << "  raw=0x" << std::hex << std::setw(8) << std::setfill('0') << entry.first.first
+                << std::dec << " count=" << entry.second
+                << " pc=0x" << std::hex << std::setw(8) << std::setfill('0') << pc << std::dec
+                << " [" << tag.label << "] — " << entry.first.second << "\n";
+        }
+        oss << "\n";
+    }
+
     if (!code_frequency.empty()) {
         const auto code_ranked = sort_ranked(code_frequency);
-        oss << "Most frequent LIKELY REAL CODE unsupported encodings:\n";
+        oss << "Most frequent LIKELY REAL CODE unsupported encodings (all):\n";
         const std::size_t code_limit = std::min<std::size_t>(code_ranked.size(), 15);
         for (std::size_t i = 0; i < code_limit; ++i) {
             const auto& entry = code_ranked[i];
+            const auto pc = first_pc[entry.first];
+            const char* rflag = reach.IsReachable(pc) ? "REACH" : "UNREACH";
             oss << "  raw=0x" << std::hex << std::setw(8) << std::setfill('0') << entry.first.first
-                << std::dec << " count=" << entry.second << " — " << entry.first.second << "\n";
+                << std::dec << " count=" << entry.second
+                << " pc=0x" << std::hex << std::setw(8) << std::setfill('0') << pc << std::dec
+                << " [" << rflag << "] — " << entry.first.second << "\n";
         }
         oss << "\n";
+    }
+
+    // Top Trap Context (+-2 neighboring instructions)
+    if (!priority_ranked.empty()) {
+        oss << "=== Top Trap Context (+-2 Neighboring Instructions) ===\n";
+        const std::size_t ctx_limit = std::min<std::size_t>(priority_ranked.size(), 8);
+        for (std::size_t i = 0; i < ctx_limit; ++i) {
+            const auto& entry = priority_ranked[i];
+            const auto pc = first_pc[entry.first];
+            const auto tag = ClassifyUnsupportedWord(entry.first.first);
+            const char* rflag = reach.IsReachable(pc) ? "REACHABLE" : "UNREACHABLE";
+            oss << "Trap #" << (i + 1) << ": raw=0x" << std::hex << std::setw(8) << std::setfill('0')
+                << entry.first.first << std::dec << " (count=" << entry.second
+                << ") @ PC=0x" << std::hex << std::setw(8) << std::setfill('0') << pc << std::dec
+                << " [" << rflag << " | " << tag.label << "]\n";
+            AppendTrapContext(oss, reach, pc);
+            oss << "\n";
+        }
     }
 
     const auto ranked = sort_ranked(frequency);
@@ -288,10 +379,11 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
     for (std::size_t i = 0; i < limit; ++i) {
         const auto& u = recomp.unsupported_report[i];
         const auto tag = ClassifyUnsupportedWord(u.raw);
+        const char* rflag = reach.IsReachable(u.pc) ? "REACH" : "UNREACH";
         oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << u.pc
             << " raw=0x" << std::setw(8) << u.raw << std::dec
             << " op=0x" << std::hex << std::setw(2) << static_cast<int>(u.primary_opcode) << std::dec
-            << " [" << u.category << "|" << tag.label << "]  " << u.reason << "\n";
+            << " [" << rflag << "|" << u.category << "|" << tag.label << "]  " << u.reason << "\n";
     }
     if (recomp.unsupported_report.size() > limit) {
         oss << "... +" << (recomp.unsupported_report.size() - limit) << " more.\n";
@@ -303,8 +395,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.7.1 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.7.1 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.7.2 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.7.2 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -410,7 +502,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeInspectTab(JNIEnv* env, jobject /* thi
             const auto recomp = ps2sdk::recompiler::StaticRecompiler::RecompileBuffer(bytes, analysis.Value());
             if (!recomp.Ok()) return env->NewStringUTF("Demo recompile failed.");
             return env->NewStringUTF(tab == 2 ? recomp.Value().cpp_source.c_str()
-                                              : FormatUnsupported(recomp.Value()).c_str());
+                                              : FormatUnsupported(bytes, analysis.Value(), recomp.Value()).c_str());
         }
         return env->NewStringUTF(ps2sdk::vulkan::ProbeVulkanCapabilities().c_str());
     }
@@ -481,7 +573,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeInspectTab(JNIEnv* env, jobject /* thi
             }
             return env->NewStringUTF(src.c_str());
         }
-        return env->NewStringUTF(FormatUnsupported(recomp.Value()).c_str());
+        return env->NewStringUTF(FormatUnsupported(bytes, analysis.Value(), recomp.Value()).c_str());
     }
     return env->NewStringUTF(ps2sdk::vulkan::ProbeVulkanCapabilities().c_str());
 }
