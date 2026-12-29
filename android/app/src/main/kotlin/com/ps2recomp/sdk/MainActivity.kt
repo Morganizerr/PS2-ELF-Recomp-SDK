@@ -2,6 +2,7 @@ package com.ps2recomp.sdk
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,6 +19,7 @@ import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -25,7 +27,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.8).
+ * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.9).
  * Matte obsidian charcoal + warm amber-gold console studio theme.
  * Fixes AppCompatButton tab-text clipping by using crisp TextView pill tabs,
  * adds a left hardware telemetry rail on wide screens (Samsung DeX),
@@ -53,11 +55,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var singlePaneCard: LinearLayout
     private lateinit var singlePaneTitle: TextView
     private lateinit var singlePaneOutput: TextView
+    private lateinit var singlePaneLoadingRow: LinearLayout
+    private lateinit var singlePaneLoadingLabel: TextView
 
     private lateinit var leftPaneTitle: TextView
     private lateinit var leftPaneOutput: TextView
+    private lateinit var leftPaneLoadingRow: LinearLayout
+    private lateinit var leftPaneLoadingLabel: TextView
     private lateinit var rightPaneTitle: TextView
     private lateinit var rightPaneOutput: TextView
+    private lateinit var rightPaneLoadingRow: LinearLayout
+    private lateinit var rightPaneLoadingLabel: TextView
 
     private val tabItems = mutableListOf<TextView>()
     private val tabUnderlines = mutableListOf<View>()
@@ -65,6 +73,8 @@ class MainActivity : AppCompatActivity() {
 
     private var openPfd: ParcelFileDescriptor? = null
     private var selectedFilePath: String = ""  // empty => built-in clean-room demo ELF
+    private var selectedGameTitle: String = ""
+    private var selectedBootElfName: String = "" 
     private var activeTab: Int = 0
     private var lastExportText: String = ""
 
@@ -351,10 +361,14 @@ class MainActivity : AppCompatActivity() {
         val leftCard = buildConsolePane("R5900 Disassembly", "LIVE DECODE")
         leftPaneTitle = leftCard.title
         leftPaneOutput = leftCard.output
+        leftPaneLoadingRow = leftCard.loadingRow
+        leftPaneLoadingLabel = leftCard.loadingLabel
 
         val rightCard = buildConsolePane("C++20 Static Recomp Output", "RECOMP v$sdkVer")
         rightPaneTitle = rightCard.title
         rightPaneOutput = rightCard.output
+        rightPaneLoadingRow = rightCard.loadingRow
+        rightPaneLoadingLabel = rightCard.loadingLabel
 
         dualPaneContainer.addView(leftCard.view, paneParams(first = true))
         dualPaneContainer.addView(rightCard.view, paneParams(first = false))
@@ -364,6 +378,8 @@ class MainActivity : AppCompatActivity() {
         singlePaneCard = single.view
         singlePaneTitle = single.title
         singlePaneOutput = single.output
+        singlePaneLoadingRow = single.loadingRow
+        singlePaneLoadingLabel = single.loadingLabel
         singlePaneCard.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         )
@@ -432,7 +448,9 @@ class MainActivity : AppCompatActivity() {
     private data class ConsolePane(
         val view: LinearLayout,
         val title: TextView,
-        val output: TextView
+        val output: TextView,
+        val loadingRow: LinearLayout,
+        val loadingLabel: TextView
     )
 
     private fun buildConsolePane(initialTitle: String, badge: String): ConsolePane {
@@ -466,6 +484,32 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(divider)
 
+        val loadingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBox(colorSurfaceAlt, colorStrokeAmber, dp(10))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val spinner = ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(colorAmber)
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(12) }
+        }
+        val loadingLabel = TextView(this).apply {
+            text = "Processing..."
+            setTextColor(colorAmberLight)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+        }
+        loadingRow.addView(spinner)
+        loadingRow.addView(loadingLabel)
+        card.addView(loadingRow)
+
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -480,7 +524,7 @@ class MainActivity : AppCompatActivity() {
         }
         scroll.addView(outputView)
         card.addView(scroll)
-        return ConsolePane(card, titleView, outputView)
+        return ConsolePane(card, titleView, outputView, loadingRow, loadingLabel)
     }
 
     private fun makeRailCard(label: String, value: String, sub: String, valueColor: Int): LinearLayout =
@@ -647,8 +691,12 @@ class MainActivity : AppCompatActivity() {
             dualPaneContainer.visibility = View.VISIBLE
             singlePaneCard.visibility = View.GONE
             statusDotView.text = "● BUSY"
-            leftPaneOutput.text = "Decoding on background thread..."
-            rightPaneOutput.text = "Preparing C++20 output..."
+            leftPaneLoadingLabel.text = "Decoding R5900 instructions..."
+            leftPaneLoadingRow.visibility = View.VISIBLE
+            leftPaneOutput.text = ""
+            rightPaneLoadingLabel.text = "Generating C++20 static recomp..."
+            rightPaneLoadingRow.visibility = View.VISIBLE
+            rightPaneOutput.text = ""
             worker.execute {
                 val summary = nativeInspectTab(path, 0)
                 val disasmOrSummary = if (summary.startsWith("=== ISO9660")) summary else nativeInspectTab(path, 1)
@@ -656,6 +704,8 @@ class MainActivity : AppCompatActivity() {
                 val trapsReport = if (summary.startsWith("=== ISO9660")) "" else nativeInspectTab(path, 3)
                 runOnUiThread {
                     statusDotView.text = "● READY"
+                    leftPaneLoadingRow.visibility = View.GONE
+                    rightPaneLoadingRow.visibility = View.GONE
                     if (summary.startsWith("=== ISO9660")) {
                         leftPaneTitle.text = "ISO9660 Disc Summary"
                         rightPaneTitle.text = "Next Step"
@@ -682,7 +732,14 @@ class MainActivity : AppCompatActivity() {
             else -> "Vulkan Capabilities & Profiler Telemetry"
         }
         singlePaneTitle.text = title
-        singlePaneOutput.text = "Loading on background thread..."
+        singlePaneLoadingLabel.text = when (tab) {
+            1 -> "Disassembling R5900 code..."
+            2 -> "Generating C++20 preview..."
+            3 -> "Analyzing R5900 traps & heuristics..."
+            else -> "Probing Vulkan GPU capabilities..."
+        }
+        singlePaneLoadingRow.visibility = View.VISIBLE
+        singlePaneOutput.text = ""
         worker.execute {
             val text = if (tab == 4) {
                 nativeProbeVulkanAndPerf()
@@ -690,6 +747,7 @@ class MainActivity : AppCompatActivity() {
                 nativeInspectTab(path, tab)
             }
             runOnUiThread {
+                singlePaneLoadingRow.visibility = View.GONE
                 singlePaneOutput.text = when (tab) {
                     1 -> highlightDisasm(text)
                     2 -> highlightCpp(text)
@@ -706,20 +764,26 @@ class MainActivity : AppCompatActivity() {
             showSingleMessage("Notice", "Pick an .iso or raw .bin disc image first using \"Pick ELF / ISO / BIN\".")
             return
         }
-        showSingleMessage("Extracting BOOT2 ELF", "Streaming BOOT2 ELF from ISO/BIN disc image on background thread...")
+        showSingleLoading("Extracting BOOT2 ELF", "Streaming BOOT2 ELF from ISO/BIN disc image...")
         val outFile = File(cacheDir, "extracted_boot2.elf")
         worker.execute {
-            val result = nativeExtractBootElf(isoPath, outFile.absolutePath)
+            val rawResult = nativeExtractBootElf(isoPath, outFile.absolutePath)
             runOnUiThread {
-                if (result == outFile.absolutePath && outFile.exists()) {
+                singlePaneLoadingRow.visibility = View.GONE
+                val parts = rawResult.split("|", limit = 2)
+                val outPathResult = parts[0]
+                val bootName = if (parts.size > 1 && parts[1].isNotBlank()) parts[1].trim() else "BOOT2.ELF"
+                if (outPathResult == outFile.absolutePath && outFile.exists()) {
                     closeCurrentFd()
                     selectedFilePath = outFile.absolutePath
-                    heroTitleView.text = "extracted_boot2.elf"
-                    heroMetaView.text = "${formatSize(outFile.length())} • Extracted from ISO/BIN disc image"
+                    selectedBootElfName = bootName
+                    val title = if (selectedGameTitle.isNotBlank()) selectedGameTitle else bootName
+                    heroTitleView.text = title
+                    heroMetaView.text = "${formatSize(outFile.length())} • $bootName • ISO/BIN Disc"
                     modeChipView.text = "ELF32 READY"
                     refreshTab(0)
                 } else {
-                    showSingleMessage("Extract Error", result)
+                    showSingleMessage("Extract Error", rawResult)
                 }
             }
         }
@@ -727,7 +791,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun exportCpp() {
         val path = selectedFilePath
-        showSingleMessage("C++20 Export", "Generating full untruncated C++20 export...")
+        showSingleLoading("C++20 Export", "Generating full untruncated C++20 export...")
         worker.execute {
             val generated = nativeExportCpp(path)
             if (generated.startsWith("Error:")) {
@@ -750,8 +814,18 @@ class MainActivity : AppCompatActivity() {
     private fun showSingleMessage(title: String, message: String) {
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
+        singlePaneLoadingRow.visibility = View.GONE
         singlePaneTitle.text = title
         singlePaneOutput.text = message
+    }
+
+    private fun showSingleLoading(title: String, status: String) {
+        dualPaneContainer.visibility = View.GONE
+        singlePaneCard.visibility = View.VISIBLE
+        singlePaneTitle.text = title
+        singlePaneLoadingLabel.text = status
+        singlePaneLoadingRow.visibility = View.VISIBLE
+        singlePaneOutput.text = ""
     }
 
     private fun openFilePicker() {
@@ -780,9 +854,13 @@ class MainActivity : AppCompatActivity() {
                         closeCurrentFd()
                         openPfd = pfd
                         selectedFilePath = "/proc/self/fd/${pfd.fd}"
+                        val cleanGameTitle = displayName.replace(Regex("\\.(iso|bin|elf)$", RegexOption.IGNORE_CASE), "").trim()
+                        selectedGameTitle = if (cleanGameTitle.isNotEmpty()) cleanGameTitle else displayName
+                        selectedBootElfName = if (displayName.endsWith(".elf", ignoreCase = true)) displayName else ""
                         runOnUiThread {
-                            heroTitleView.text = displayName
-                            heroMetaView.text = "${formatSize(sizeBytes)} • Loaded via zero-copy descriptor"
+                            heroTitleView.text = selectedGameTitle
+                            val metaSuffix = if (selectedBootElfName.isNotEmpty()) "$selectedBootElfName • ELF32" else "ISO/BIN Disc"
+                            heroMetaView.text = "${formatSize(sizeBytes)} • $metaSuffix"
                             modeChipView.text = "ZERO-COPY"
                             refreshTab(0)
                         }

@@ -57,6 +57,12 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.6.9
+
+- **Game title & BOOT2 ELF name in Android header:** `nativeExtractBootElf` now returns `<out_path>|<boot2_name>` from `SYSTEM.CNF`. The hero header shows the actual game title (from the picked ISO/BIN/ELF filename) plus size and real ELF ID (e.g. `1,67 MB • SLUS_202.51 • ISO/BIN Disc`) instead of generic `extracted_boot2.elf`.
+- **Animated amber-gold loading indicator:** Replaced plain `"Loading on background thread..."` text with an animated indeterminate amber-gold `ProgressBar` and contextual status label across Overview, Disasm, C++20, Traps, Vulkan, BOOT2 extraction, and C++20 export.
+- Bumped SDK version to `0.6.9` and Android `versionCode` to `17`.
+
 ## v0.6.8
 
 - **Non-destructive Traps heuristic classifier (`android/native/native_bridge.cpp`):** Tags unsupported words with `float=<val>f`, `ascii="<str>"`, `mask/int`, or `CODE` without hiding any trap, prints separate `Likely real code` vs `Likely embedded data` counts, and adds a dedicated **Most frequent LIKELY REAL CODE unsupported encodings** section.

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(PS2ELFRecompSDK
-    VERSION 0.6.8
+    VERSION 0.6.9
     DESCRIPTION "Open-source PlayStation 2 static recompilation SDK targeting Android ARM64"
     LANGUAGES CXX
 )

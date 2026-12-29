@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.6.8
+# PS2-ELF-Recomp-SDK v0.6.9
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
