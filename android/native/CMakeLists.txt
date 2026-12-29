@@ -12,6 +12,7 @@ add_library(ps2sdk_native SHARED
     ${PS2SDK_ROOT}/compiler/elf/src/elf_analyzer.cpp
     ${PS2SDK_ROOT}/compiler/mips/src/r5900_decoder.cpp
     ${PS2SDK_ROOT}/compiler/analysis/src/cfg.cpp
+    ${PS2SDK_ROOT}/compiler/ir/src/ir.cpp
     ${PS2SDK_ROOT}/compiler/recompiler/src/recompiler.cpp
     ${PS2SDK_ROOT}/runtime/ee/src/ee_runtime.cpp
     ${PS2SDK_ROOT}/runtime/vu0/src/vector_unit.cpp
@@ -27,13 +28,16 @@ target_include_directories(ps2sdk_native PRIVATE
     ${PS2SDK_ROOT}/compiler/elf/include
     ${PS2SDK_ROOT}/compiler/mips/include
     ${PS2SDK_ROOT}/compiler/analysis/include
+    ${PS2SDK_ROOT}/compiler/ir/include
     ${PS2SDK_ROOT}/compiler/recompiler/include
+    ${PS2SDK_ROOT}/compiler/project/include
     ${PS2SDK_ROOT}/runtime/ee/include
     ${PS2SDK_ROOT}/runtime/vu0/include
     ${PS2SDK_ROOT}/runtime/dma/include
     ${PS2SDK_ROOT}/runtime/sif/include
     ${PS2SDK_ROOT}/runtime/iop/include
     ${PS2SDK_ROOT}/runtime/cdvd/include
+    ${PS2SDK_ROOT}/runtime/vif/include
     ${PS2SDK_ROOT}/runtime/gif/include
     ${PS2SDK_ROOT}/runtime/gs/include
     ${PS2SDK_ROOT}/runtime/spu2/include
