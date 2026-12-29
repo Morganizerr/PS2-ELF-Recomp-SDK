@@ -57,6 +57,15 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.7.1
+- Fixed top-left logo rendering using `ColorMatrixColorFilter` grayscale (`saturation = 0f`) instead of `PorterDuff.Mode.SRC_ATOP` so icon detail remains sharp in monochrome.
+- Refined `Export .cpp` primary toolbar button from bright white to subtle elevated matte charcoal (`#323232`) with crisp `#6E6E6E` border and `#F4F4F4` text.
+- Upgraded `File`, `Build`, `Tools`, `Vulkan`, and `Help` menu items to real Android `PopupMenu` dropdowns (including `Export Traps Report (.txt)` and `About` dialog).
+- Added live `Search symbols / raw=...` filter box in the toolbar with one-tap clear button.
+- Added one-tap `Copy` buttons in every editor pane header, horizontal scrolling (no awkward line wrap), and thin line-number gutters.
+- Added `Traps` report export (`.txt`) via `ACTION_CREATE_DOCUMENT`.
+- Bumped SDK version to `0.7.1` and Android `versionCode` to `19`.
+
 ## v0.7.0
 - Redesigned Android/DeX UI into a flat Windows Dark **monochrome IDE** layout (`#181818` editor, `#1F1F1F` panels, `#2D2D2D` 1px hairline borders, sharp `2–3dp` corners, zero colored accents on UI chrome).
 - Added slim title bar, interactive desktop menu strip (`File`, `Build`, `Tools`, `Vulkan`, `Help`), flat toolbar (`Open ISO/ELF`, `Extract BOOT2`, light-gray primary `Export .cpp`, `Reset`), docked left `Explorer` sidebar (`PROJECT`, `RUNTIME`, `ENGINE`), flat editor tabs with thin neutral top indicator bar, 1px splitter between Disasm & C++20 panes, and bottom Windows-style status bar.

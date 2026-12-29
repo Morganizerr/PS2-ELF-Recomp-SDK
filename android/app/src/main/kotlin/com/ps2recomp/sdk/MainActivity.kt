@@ -1,36 +1,49 @@
 package com.ps2recomp.sdk
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.text.Editable
 import android.text.Spannable
 import android.text.SpannableStringBuilder
+import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.7.0).
+ * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.7.1).
  * Neutral matte-charcoal desktop chrome inspired by Visual Studio / Windows 11 Dark.
- * Zero colored UI accents on chrome (buttons, tabs, borders, sidebar, status bar);
- * color is reserved exclusively for syntax highlighting inside code panes.
+ * Zero colored UI accents on chrome; color is reserved exclusively for syntax highlighting
+ * inside code panes. Includes real dropdown PopupMenus, one-tap Copy buttons,
+ * live Search/Filter box, horizontal scrolling with line-number gutters, grayscale logo fix,
+ * and Traps report (.txt) export.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -49,26 +62,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusDotView: TextView
     private lateinit var railTrapsValue: TextView
     private lateinit var railContainer: LinearLayout
+    private lateinit var searchInput: EditText
+    private lateinit var searchClearBtn: TextView
 
     private lateinit var dualPaneContainer: LinearLayout
     private lateinit var paneSplitter: View
     private lateinit var singlePaneCard: LinearLayout
-    private lateinit var singlePaneTitle: TextView
-    private lateinit var singlePaneBadge: TextView
-    private lateinit var singlePaneOutput: TextView
-    private lateinit var singlePaneLoadingRow: LinearLayout
-    private lateinit var singlePaneLoadingLabel: TextView
 
-    private lateinit var leftPaneTitle: TextView
-    private lateinit var leftPaneBadge: TextView
-    private lateinit var leftPaneOutput: TextView
-    private lateinit var leftPaneLoadingRow: LinearLayout
-    private lateinit var leftPaneLoadingLabel: TextView
-    private lateinit var rightPaneTitle: TextView
-    private lateinit var rightPaneBadge: TextView
-    private lateinit var rightPaneOutput: TextView
-    private lateinit var rightPaneLoadingRow: LinearLayout
-    private lateinit var rightPaneLoadingLabel: TextView
+    private lateinit var leftPane: EditorPane
+    private lateinit var rightPane: EditorPane
+    private lateinit var singlePane: EditorPane
 
     private val tabContainers = mutableListOf<LinearLayout>()
     private val tabItems = mutableListOf<TextView>()
@@ -81,23 +84,27 @@ class MainActivity : AppCompatActivity() {
     private var selectedBootElfName: String = ""
     private var activeTab: Int = 0
     private var lastExportText: String = ""
+    private var lastTrapsReport: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.7.0"
+    private var sdkVer: String = "0.7.1"
+    private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
     private val colorBgEditor = Color.parseColor("#181818")
     private val colorBgPanel = Color.parseColor("#1F1F1F")
     private val colorBgControl = Color.parseColor("#252525")
+    private val colorBgPrimaryBtn = Color.parseColor("#323232")
     private val colorBgStatus = Color.parseColor("#141414")
     private val colorBorder = Color.parseColor("#2D2D2D")
     private val colorBorderStrong = Color.parseColor("#3D3D3D")
-    private val colorBtnPrimaryBg = Color.parseColor("#DCDCDC")
-    private val colorBtnPrimaryText = Color.parseColor("#181818")
+    private val colorBorderPrimaryBtn = Color.parseColor("#6E6E6E")
     private val colorTabIndicator = Color.parseColor("#D4D4D4")
     private val colorTextPrimary = Color.parseColor("#E6E6E6")
+    private val colorTextBright = Color.parseColor("#F4F4F4")
     private val colorTextSecondary = Color.parseColor("#9E9E9E")
     private val colorTextDim = Color.parseColor("#6E6E6E")
+    private val colorLineNum = Color.parseColor("#525252")
     private val colorCodeDefault = Color.parseColor("#D4D4D4")
 
     // ── Syntax Highlighting Palette (ONLY for code panes) ─────────────────────
@@ -131,17 +138,13 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(colorBgEditor)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(10), dp(6), dp(10), dp(4))
         }
         titleBar.addView(ImageView(this).apply {
             setImageResource(R.drawable.app_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            colorFilter = android.graphics.PorterDuffColorFilter(
-                Color.parseColor("#CCCCCC"),
-                android.graphics.PorterDuff.Mode.SRC_ATOP
-            )
-            alpha = 0.9f
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
                 marginEnd = dp(8)
             }
         })
@@ -164,31 +167,18 @@ class MainActivity : AppCompatActivity() {
         titleBar.addView(gpuBadgeView)
         root.addView(titleBar)
 
-        // ── 2. Desktop Menu Strip ────────────────────────────────────────────
+        // ── 2. Desktop Menu Strip (real PopupMenus) ──────────────────────────
         val menuStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(colorBgEditor)
-            setPadding(dp(10), dp(2), dp(10), dp(5))
+            setPadding(dp(8), dp(0), dp(8), dp(4))
         }
-        val menuItems = listOf(
-            "File" to { openFilePicker() },
-            "Build" to { extractBootElfFromSelectedIso() },
-            "Tools" to { refreshTab(3) },
-            "Vulkan" to { refreshTab(4) },
-            "Help" to { refreshTab(0) }
-        )
-        menuItems.forEach { (label, action) ->
-            menuStrip.addView(TextView(this).apply {
-                text = label
-                setTextColor(colorTextSecondary)
-                textSize = 11f
-                isClickable = true
-                isFocusable = true
-                setPadding(dp(7), dp(3), dp(7), dp(3))
-                setOnClickListener { action() }
-            })
-        }
+        menuStrip.addView(makeMenuAnchor("File") { showFileMenu(it) })
+        menuStrip.addView(makeMenuAnchor("Build") { showBuildMenu(it) })
+        menuStrip.addView(makeMenuAnchor("Tools") { showToolsMenu(it) })
+        menuStrip.addView(makeMenuAnchor("Vulkan") { showVulkanMenu(it) })
+        menuStrip.addView(makeMenuAnchor("Help") { showHelpMenu(it) })
         root.addView(menuStrip)
         root.addView(hDivider())
 
@@ -197,7 +187,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(colorBgPanel)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         val actionScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -211,38 +201,58 @@ class MainActivity : AppCompatActivity() {
         actionRow.addView(spacer(dp(6)))
         actionRow.addView(makeToolbarButton("Extract BOOT2", colorBgControl, colorBorderStrong, colorTextPrimary) { extractBootElfFromSelectedIso() })
         actionRow.addView(spacer(dp(6)))
-        actionRow.addView(makeToolbarButton("Export .cpp", colorBtnPrimaryBg, colorTextPrimary, colorBtnPrimaryText) { exportCpp() })
+        // Refined dark elevated primary button (no glaring white block)
+        actionRow.addView(makeToolbarButton("Export .cpp", colorBgPrimaryBtn, colorBorderPrimaryBtn, colorTextBright) { exportCpp() })
         actionRow.addView(spacer(dp(6)))
-        actionRow.addView(makeToolbarButton("Reset", colorBgControl, colorBorderStrong, colorTextSecondary) {
-            closeCurrentFd()
-            selectedFilePath = ""
-            selectedGameTitle = ""
-            selectedBootElfName = ""
-            lastTranslatedCount = ""
-            lastTrapCount = "0"
-            heroTitleView.text = "demo_cleanroom.elf"
-            heroMetaView.text = "Built-in clean-room ELF32"
-            modeChipView.text = "ELF32 • R5900"
-            railTrapsValue.text = "0"
-            refreshTab(activeTab)
-        })
+        actionRow.addView(makeToolbarButton("Reset", colorBgControl, colorBorderStrong, colorTextSecondary) { resetToDemo() })
         actionScroll.addView(actionRow)
         toolbar.addView(actionScroll)
 
-        if (isWideLayout()) {
-            toolbar.addView(TextView(this).apply {
-                text = "v$sdkVer • ARM64"
-                setTextColor(colorTextDim)
-                textSize = 10.5f
-                typeface = Typeface.MONOSPACE
-                background = flatBox(colorBgEditor, colorBorder, dp(2))
-                setPadding(dp(10), dp(5), dp(10), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(8) }
+        // Search / Filter Box (right side of toolbar)
+        val searchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = flatBox(colorBgEditor, colorBorderStrong, dp(3))
+            setPadding(dp(8), dp(2), dp(6), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                if (isWideLayout()) dp(195) else dp(130),
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+        }
+        searchInput = EditText(this).apply {
+            hint = "Search symbols / raw=..."
+            setHintTextColor(colorTextDim)
+            setTextColor(colorTextPrimary)
+            textSize = 10.8f
+            typeface = Typeface.MONOSPACE
+            isSingleLine = true
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(0, dp(3), 0, dp(3))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val q = s?.toString()?.trim() ?: ""
+                    searchClearBtn.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+                    applyFilterToVisiblePanes(q)
+                }
             })
         }
+        searchClearBtn = TextView(this).apply {
+            text = "×"
+            setTextColor(colorTextSecondary)
+            textSize = 13f
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(4), 0, dp(2), 0)
+            setOnClickListener { searchInput.setText("") }
+        }
+        searchBox.addView(searchInput)
+        searchBox.addView(searchClearBtn)
+        toolbar.addView(searchBox)
         root.addView(toolbar)
         root.addView(hDivider())
 
@@ -259,7 +269,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(colorBgPanel)
             visibility = if (isWideLayout()) View.VISIBLE else View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(192), LinearLayout.LayoutParams.MATCH_PARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(190), LinearLayout.LayoutParams.MATCH_PARENT)
         }
         val railScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -272,7 +282,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
 
-        // PROJECT section
         railInner.addView(makeSectionHeader("▾ PROJECT"))
         heroTitleView = TextView(this).apply {
             text = "demo_cleanroom.elf"
@@ -300,11 +309,7 @@ class MainActivity : AppCompatActivity() {
         railInner.addView(modeChipView)
         railInner.addView(hDivider())
 
-        // RUNTIME section
-        val runtimeHeader = makeSectionHeader("▾ RUNTIME").apply {
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        railInner.addView(runtimeHeader)
+        railInner.addView(makeSectionHeader("▾ RUNTIME").apply { setPadding(0, dp(10), 0, dp(4)) })
         railInner.addView(makeKvRow("EE RAM", "32 MB").first)
         railInner.addView(makeKvRow("VU0/VU1", "Ready").first)
         railInner.addView(makeKvRow("GS Mode", "640×448").first)
@@ -313,17 +318,10 @@ class MainActivity : AppCompatActivity() {
         railInner.addView(trapsPair.first)
         railInner.addView(makeKvRow("Target", "arm64-v8a").first)
 
-        val spacerAfterRuntime = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(1, dp(10))
-        }
-        railInner.addView(spacerAfterRuntime)
+        railInner.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(10)) })
         railInner.addView(hDivider())
 
-        // ENGINE section
-        val engineHeader = makeSectionHeader("▾ ENGINE").apply {
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        railInner.addView(engineHeader)
+        railInner.addView(makeSectionHeader("▾ ENGINE").apply { setPadding(0, dp(10), 0, dp(4)) })
         railInner.addView(TextView(this).apply {
             text = "Static Recomp v$sdkVer"
             setTextColor(colorTextSecondary)
@@ -356,7 +354,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
 
-        // Flat Desktop Editor Tab Strip
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(colorBgPanel)
@@ -381,9 +378,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { refreshTab(idx) }
             }
             val topBar = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(2)
-                )
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
                 setBackgroundColor(Color.TRANSPARENT)
             }
             val tabView = TextView(this).apply {
@@ -407,45 +402,25 @@ class MainActivity : AppCompatActivity() {
         editorColumn.addView(tabBar)
         editorColumn.addView(hDivider())
 
-        // Dual-Pane Overview OR Single-Pane Tab
         dualPaneContainer = LinearLayout(this).apply {
             orientation = if (isWideLayout()) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        val leftCard = buildEditorPane("R5900 Disassembly", "LIVE DECODE")
-        leftPaneTitle = leftCard.title
-        leftPaneBadge = leftCard.badge
-        leftPaneOutput = leftCard.output
-        leftPaneLoadingRow = leftCard.loadingRow
-        leftPaneLoadingLabel = leftCard.loadingLabel
-
+        leftPane = buildEditorPane("R5900 Disassembly", "LIVE DECODE", PaneKind.DISASM)
         paneSplitter = View(this).apply {
             setBackgroundColor(colorBorder)
             layoutParams = splitterParams()
         }
+        rightPane = buildEditorPane("C++20 Static Recomp Output", "ps2_recomp_out.cpp", PaneKind.CPP)
 
-        val rightCard = buildEditorPane("C++20 Static Recomp Output", "ps2_recomp_out.cpp")
-        rightPaneTitle = rightCard.title
-        rightPaneBadge = rightCard.badge
-        rightPaneOutput = rightCard.output
-        rightPaneLoadingRow = rightCard.loadingRow
-        rightPaneLoadingLabel = rightCard.loadingLabel
-
-        dualPaneContainer.addView(leftCard.view, paneParams())
+        dualPaneContainer.addView(leftPane.view, paneParams())
         dualPaneContainer.addView(paneSplitter)
-        dualPaneContainer.addView(rightCard.view, paneParams())
+        dualPaneContainer.addView(rightPane.view, paneParams())
         editorColumn.addView(dualPaneContainer)
 
-        val single = buildEditorPane("Console Output", "v$sdkVer")
-        singlePaneCard = single.view
-        singlePaneTitle = single.title
-        singlePaneBadge = single.badge
-        singlePaneOutput = single.output
-        singlePaneLoadingRow = single.loadingRow
-        singlePaneLoadingLabel = single.loadingLabel
+        singlePane = buildEditorPane("Console Output", "v$sdkVer", PaneKind.PLAIN)
+        singlePaneCard = singlePane.view
         singlePaneCard.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         )
@@ -510,6 +485,133 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    // ── Desktop Dropdown Menus ───────────────────────────────────────────────
+    private fun makeMenuAnchor(label: String, onOpen: (View) -> Unit): TextView = TextView(this).apply {
+        text = label
+        setTextColor(colorTextSecondary)
+        textSize = 11f
+        isClickable = true
+        isFocusable = true
+        setPadding(dp(8), dp(3), dp(8), dp(3))
+        setOnClickListener { onOpen(it) }
+    }
+
+    private fun showFileMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Open ISO / BIN / ELF...")
+            menu.add(0, 2, 1, "Export C++20 (.cpp)...")
+            menu.add(0, 3, 2, "Export Traps Report (.txt)...")
+            menu.add(0, 4, 3, "Reset to Demo ELF")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> openFilePicker()
+                    2 -> exportCpp()
+                    3 -> exportTrapsReport()
+                    4 -> resetToDemo()
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun showBuildMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Extract BOOT2 from ISO/BIN")
+            menu.add(0, 2, 1, "Refresh Active View")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> extractBootElfFromSelectedIso()
+                    2 -> refreshTab(activeTab)
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun showToolsMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Copy Active Output")
+            menu.add(0, 2, 1, "Open Traps Report")
+            menu.add(0, 3, 2, "Focus Search / Filter")
+            menu.add(0, 4, 3, "Clear Search Filter")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> {
+                        val text = if (activeTab == 0) leftPane.rawText else singlePane.rawText
+                        copyToClipboard("PS2SDK Output", text)
+                    }
+                    2 -> refreshTab(3)
+                    3 -> searchInput.requestFocus()
+                    4 -> searchInput.setText("")
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun showVulkanMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Probe Vulkan GPU & Perf")
+            setOnMenuItemClickListener {
+                refreshTab(4)
+                true
+            }
+            show()
+        }
+    }
+
+    private fun showHelpMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "About PS2 ELF Recomp SDK")
+            setOnMenuItemClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("PS2 ELF Recomp SDK v$sdkVer")
+                    .setMessage(
+                        "Static recompilation SDK & ARM64 workbench.\n\n" +
+                            "• Reads local user-owned ISO/BIN/ELF32\n" +
+                            "• Zero-copy ISO9660 BOOT2 extraction\n" +
+                            "• R5900 / MMI / COP1 / VU0 decode & C++20 export\n" +
+                            "• Honest unsupported instruction reporting (no silent NOPs)\n\n" +
+                            "Target: arm64-v8a (Android 10 / Samsung DeX)"
+                    )
+                    .setPositiveButton("Close", null)
+                    .show()
+                true
+            }
+            show()
+        }
+    }
+
+    private fun resetToDemo() {
+        closeCurrentFd()
+        selectedFilePath = ""
+        selectedGameTitle = ""
+        selectedBootElfName = ""
+        lastTranslatedCount = ""
+        lastTrapCount = "0"
+        lastTrapsReport = ""
+        heroTitleView.text = "demo_cleanroom.elf"
+        heroMetaView.text = "Built-in clean-room ELF32"
+        modeChipView.text = "ELF32 • R5900"
+        railTrapsValue.text = "0"
+        searchInput.setText("")
+        refreshTab(activeTab)
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        if (text.isEmpty()) {
+            updateStatusBar("Nothing to copy")
+            return
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        val lines = text.count { it == '\n' } + 1
+        updateStatusBar("Copied ($lines lines)")
+    }
+
     private fun isWideLayout(): Boolean = resources.configuration.screenWidthDp >= 700
 
     private fun paneParams(): LinearLayout.LayoutParams = if (isWideLayout()) {
@@ -524,16 +626,21 @@ class MainActivity : AppCompatActivity() {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
     }
 
+    private enum class PaneKind { DISASM, CPP, PLAIN }
+
     private data class EditorPane(
         val view: LinearLayout,
         val title: TextView,
         val badge: TextView,
+        val lineNumbers: TextView,
         val output: TextView,
         val loadingRow: LinearLayout,
-        val loadingLabel: TextView
+        val loadingLabel: TextView,
+        var kind: PaneKind = PaneKind.PLAIN,
+        var rawText: String = ""
     )
 
-    private fun buildEditorPane(initialTitle: String, badgeText: String): EditorPane {
+    private fun buildEditorPane(initialTitle: String, badgeText: String, kind: PaneKind): EditorPane {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(colorBgEditor)
@@ -542,7 +649,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(colorBgPanel)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(10), dp(5), dp(8), dp(5))
         }
         val titleView = TextView(this).apply {
             text = initialTitle
@@ -555,12 +662,23 @@ class MainActivity : AppCompatActivity() {
         val badgeView = TextView(this).apply {
             text = badgeText
             setTextColor(colorTextDim)
-            textSize = 10f
+            textSize = 9.8f
             typeface = Typeface.MONOSPACE
             maxLines = 1
+            setPadding(0, 0, dp(8), 0)
+        }
+        val copyBtn = TextView(this).apply {
+            text = "Copy"
+            setTextColor(colorTextSecondary)
+            textSize = 9.8f
+            background = flatBox(colorBgControl, colorBorderStrong, dp(2))
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            isClickable = true
+            isFocusable = true
         }
         header.addView(titleView)
         header.addView(badgeView)
+        header.addView(copyBtn)
         pane.addView(header)
         pane.addView(hDivider())
 
@@ -586,23 +704,88 @@ class MainActivity : AppCompatActivity() {
         loadingRow.addView(loadingLabel)
         pane.addView(loadingRow)
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            clipToPadding = false
+        val vScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val codeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, dp(10))
+        }
+        val lineNumView = TextView(this).apply {
+            setTextColor(colorLineNum)
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.END
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        val gutterDivider = View(this).apply {
+            setBackgroundColor(colorBorder)
+            layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
+        }
+        val hScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val outputView = TextView(this).apply {
             setTextColor(colorCodeDefault)
-            textSize = 11.2f
+            textSize = 11f
             typeface = Typeface.MONOSPACE
             setLineSpacing(dp(2).toFloat(), 1f)
+            setHorizontallyScrolling(true)
             setTextIsSelectable(true)
+            setPadding(dp(10), 0, dp(16), 0)
         }
-        scroll.addView(outputView)
-        pane.addView(scroll)
-        return EditorPane(pane, titleView, badgeView, outputView, loadingRow, loadingLabel)
+        hScroll.addView(outputView)
+        codeRow.addView(lineNumView)
+        codeRow.addView(gutterDivider)
+        codeRow.addView(hScroll)
+        vScroll.addView(codeRow)
+        pane.addView(vScroll)
+
+        val ep = EditorPane(pane, titleView, badgeView, lineNumView, outputView, loadingRow, loadingLabel, kind, "")
+        copyBtn.setOnClickListener {
+            copyToClipboard(titleView.text.toString(), ep.rawText)
+        }
+        return ep
+    }
+
+    private fun renderPane(pane: EditorPane, raw: String, kind: PaneKind) {
+        pane.rawText = raw
+        pane.kind = kind
+        val display = if (currentFilter.isEmpty()) {
+            raw
+        } else {
+            val q = currentFilter.lowercase()
+            val matched = raw.lines().filter { it.lowercase().contains(q) }
+            if (matched.isEmpty()) "// No lines matching \"$currentFilter\"" else matched.joinToString("\n")
+        }
+        pane.output.text = when (kind) {
+            PaneKind.DISASM -> highlightDisasm(display)
+            PaneKind.CPP -> highlightCpp(display)
+            PaneKind.PLAIN -> display
+        }
+        val lineCount = if (display.isEmpty()) 0 else display.count { it == '\n' } + 1
+        if (lineCount == 0 || lineCount > 4000) {
+            pane.lineNumbers.text = ""
+        } else {
+            val sb = StringBuilder(lineCount * 5)
+            for (i in 1..lineCount) {
+                if (i > 1) sb.append('\n')
+                sb.append(i)
+            }
+            pane.lineNumbers.text = sb.toString()
+        }
+    }
+
+    private fun applyFilterToVisiblePanes(query: String) {
+        currentFilter = query
+        if (activeTab == 0) {
+            renderPane(leftPane, leftPane.rawText, leftPane.kind)
+            renderPane(rightPane, rightPane.rawText, rightPane.kind)
+        } else {
+            renderPane(singlePane, singlePane.rawText, singlePane.kind)
+        }
     }
 
     private fun makeSectionHeader(label: String): TextView = TextView(this).apply {
@@ -741,6 +924,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTrapsFromReport(report: String) {
+        lastTrapsReport = report
         val tm = Regex("Translated:\\s*(\\d+)").find(report)
         if (tm != null) lastTranslatedCount = tm.groupValues[1]
         val m = Regex("Unsupported:\\s*(\\d+)").find(report)
@@ -779,35 +963,35 @@ class MainActivity : AppCompatActivity() {
             dualPaneContainer.visibility = View.VISIBLE
             singlePaneCard.visibility = View.GONE
             updateStatusBar("Working...")
-            leftPaneLoadingLabel.text = "Decoding R5900 instructions..."
-            leftPaneLoadingRow.visibility = View.VISIBLE
-            leftPaneOutput.text = ""
-            rightPaneLoadingLabel.text = "Generating C++20 static recomp..."
-            rightPaneLoadingRow.visibility = View.VISIBLE
-            rightPaneOutput.text = ""
+            leftPane.loadingLabel.text = "Decoding R5900 instructions..."
+            leftPane.loadingRow.visibility = View.VISIBLE
+            renderPane(leftPane, "", PaneKind.DISASM)
+            rightPane.loadingLabel.text = "Generating C++20 static recomp..."
+            rightPane.loadingRow.visibility = View.VISIBLE
+            renderPane(rightPane, "", PaneKind.CPP)
             worker.execute {
                 val summary = nativeInspectTab(path, 0)
                 val disasmOrSummary = if (summary.startsWith("=== ISO9660")) summary else nativeInspectTab(path, 1)
                 val cppOrSummary = if (summary.startsWith("=== ISO9660")) summary else nativeInspectTab(path, 2)
                 val trapsReport = if (summary.startsWith("=== ISO9660")) "" else nativeInspectTab(path, 3)
                 runOnUiThread {
-                    leftPaneLoadingRow.visibility = View.GONE
-                    rightPaneLoadingRow.visibility = View.GONE
+                    leftPane.loadingRow.visibility = View.GONE
+                    rightPane.loadingRow.visibility = View.GONE
                     if (summary.startsWith("=== ISO9660")) {
-                        leftPaneTitle.text = "ISO9660 Disc Summary"
-                        leftPaneBadge.text = "ISO/BIN"
-                        rightPaneTitle.text = "Next Step"
-                        rightPaneBadge.text = "BOOT2"
-                        leftPaneOutput.text = summary
-                        rightPaneOutput.text = "Click \"Extract BOOT2\" in the toolbar to stream and statically recompile the main PS2 executable."
+                        leftPane.title.text = "ISO9660 Disc Summary"
+                        leftPane.badge.text = "ISO/BIN"
+                        rightPane.title.text = "Next Step"
+                        rightPane.badge.text = "BOOT2"
+                        renderPane(leftPane, summary, PaneKind.PLAIN)
+                        renderPane(rightPane, "Click \"Extract BOOT2\" in the toolbar to stream and statically recompile the main PS2 executable.", PaneKind.PLAIN)
                         updateStatusBar("Ready")
                     } else {
-                        leftPaneTitle.text = "R5900 Disassembly"
-                        leftPaneBadge.text = if (selectedBootElfName.isNotBlank()) selectedBootElfName else "LIVE DECODE"
-                        rightPaneTitle.text = "C++20 Static Recomp Output"
-                        rightPaneBadge.text = "ps2_recomp_out.cpp"
-                        leftPaneOutput.text = highlightDisasm(disasmOrSummary)
-                        rightPaneOutput.text = highlightCpp(cppOrSummary)
+                        leftPane.title.text = "R5900 Disassembly"
+                        leftPane.badge.text = if (selectedBootElfName.isNotBlank()) selectedBootElfName else "LIVE DECODE"
+                        rightPane.title.text = "C++20 Static Recomp Output"
+                        rightPane.badge.text = "ps2_recomp_out.cpp"
+                        renderPane(leftPane, disasmOrSummary, PaneKind.DISASM)
+                        renderPane(rightPane, cppOrSummary, PaneKind.CPP)
                         updateTrapsFromReport(trapsReport)
                     }
                 }
@@ -817,26 +1001,31 @@ class MainActivity : AppCompatActivity() {
 
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
-        singlePaneTitle.text = when (tab) {
+        singlePane.title.text = when (tab) {
             1 -> "R5900 Disassembly"
             2 -> "C++20 Code (24 KB Preview — Export .cpp for full file)"
             3 -> "Unsupported R5900 Instructions · Review Before Porting"
             else -> "Vulkan Capabilities & Profiler Telemetry"
         }
-        singlePaneBadge.text = when (tab) {
+        singlePane.badge.text = when (tab) {
             1 -> "R5900"
             2 -> "C++20"
             3 -> "TRAPS"
             else -> "VULKAN"
         }
-        singlePaneLoadingLabel.text = when (tab) {
+        singlePane.loadingLabel.text = when (tab) {
             1 -> "Disassembling R5900 code..."
             2 -> "Generating C++20 preview..."
             3 -> "Analyzing R5900 traps & heuristics..."
             else -> "Probing Vulkan GPU capabilities..."
         }
-        singlePaneLoadingRow.visibility = View.VISIBLE
-        singlePaneOutput.text = ""
+        singlePane.loadingRow.visibility = View.VISIBLE
+        renderPane(singlePane, "", PaneKind.PLAIN)
+        val kind = when (tab) {
+            1 -> PaneKind.DISASM
+            2 -> PaneKind.CPP
+            else -> PaneKind.PLAIN
+        }
         worker.execute {
             val text = if (tab == 4) {
                 nativeProbeVulkanAndPerf()
@@ -844,12 +1033,8 @@ class MainActivity : AppCompatActivity() {
                 nativeInspectTab(path, tab)
             }
             runOnUiThread {
-                singlePaneLoadingRow.visibility = View.GONE
-                singlePaneOutput.text = when (tab) {
-                    1 -> highlightDisasm(text)
-                    2 -> highlightCpp(text)
-                    else -> text
-                }
+                singlePane.loadingRow.visibility = View.GONE
+                renderPane(singlePane, text, kind)
                 if (tab == 3) updateTrapsFromReport(text)
             }
         }
@@ -866,7 +1051,7 @@ class MainActivity : AppCompatActivity() {
         worker.execute {
             val rawResult = nativeExtractBootElf(isoPath, outFile.absolutePath)
             runOnUiThread {
-                singlePaneLoadingRow.visibility = View.GONE
+                singlePane.loadingRow.visibility = View.GONE
                 val parts = rawResult.split("|", limit = 2)
                 val outPathResult = parts[0]
                 val bootName = if (parts.size > 1 && parts[1].isNotBlank()) parts[1].trim() else "BOOT2.ELF"
@@ -908,23 +1093,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun exportTrapsReport() {
+        val path = selectedFilePath
+        showSingleLoading("Export Traps Report", "Generating unsupported R5900 instruction report...")
+        worker.execute {
+            val report = if (lastTrapsReport.isNotEmpty()) lastTrapsReport else nativeInspectTab(path, 3)
+            lastTrapsReport = report
+            runOnUiThread {
+                val fileName = if (selectedBootElfName.isNotBlank()) {
+                    "${selectedBootElfName}_traps_v$sdkVer.txt"
+                } else {
+                    "ps2_traps_v$sdkVer.txt"
+                }
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, fileName)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_SAVE_TRAPS)
+            }
+        }
+    }
+
     private fun showSingleMessage(title: String, message: String) {
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
-        singlePaneLoadingRow.visibility = View.GONE
-        singlePaneTitle.text = title
-        singlePaneBadge.text = "OUTPUT"
-        singlePaneOutput.text = message
+        singlePane.loadingRow.visibility = View.GONE
+        singlePane.title.text = title
+        singlePane.badge.text = "OUTPUT"
+        renderPane(singlePane, message, PaneKind.PLAIN)
     }
 
     private fun showSingleLoading(title: String, status: String) {
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
-        singlePaneTitle.text = title
-        singlePaneBadge.text = "BUSY"
-        singlePaneLoadingLabel.text = status
-        singlePaneLoadingRow.visibility = View.VISIBLE
-        singlePaneOutput.text = ""
+        singlePane.title.text = title
+        singlePane.badge.text = "BUSY"
+        singlePane.loadingLabel.text = status
+        singlePane.loadingRow.visibility = View.VISIBLE
+        renderPane(singlePane, "", PaneKind.PLAIN)
     }
 
     private fun openFilePicker() {
@@ -956,6 +1164,7 @@ class MainActivity : AppCompatActivity() {
                         val cleanGameTitle = displayName.replace(Regex("\\.(iso|bin|elf)$", RegexOption.IGNORE_CASE), "").trim()
                         selectedGameTitle = if (cleanGameTitle.isNotEmpty()) cleanGameTitle else displayName
                         selectedBootElfName = if (displayName.endsWith(".elf", ignoreCase = true)) displayName else ""
+                        lastTrapsReport = ""
                         runOnUiThread {
                             heroTitleView.text = selectedGameTitle
                             val metaSuffix = if (selectedBootElfName.isNotEmpty()) "$selectedBootElfName • ${formatSize(sizeBytes)}" else "${formatSize(sizeBytes)} • ISO/BIN Disc"
@@ -975,9 +1184,7 @@ class MainActivity : AppCompatActivity() {
             worker.execute {
                 try {
                     val bytes = content.toByteArray(Charsets.UTF_8)
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(bytes)
-                    }
+                    contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
                     val lineCount = content.count { it == '\n' } + 1
                     val previewLimit = 8000
                     val preview = if (content.length > previewLimit) {
@@ -990,9 +1197,24 @@ class MainActivity : AppCompatActivity() {
                             "Export Complete",
                             "Exported full C++20 file: ${formatSize(bytes.size.toLong())} ($lineCount lines)\n\n$preview"
                         )
+                        updateStatusBar("Exported .cpp")
                     }
                 } catch (e: Exception) {
                     runOnUiThread { showSingleMessage("Export Error", "Error exporting file: ${e.message}") }
+                }
+            }
+        } else if (requestCode == REQ_SAVE_TRAPS) {
+            val content = lastTrapsReport
+            worker.execute {
+                try {
+                    val bytes = content.toByteArray(Charsets.UTF_8)
+                    contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
+                    runOnUiThread {
+                        showSingleMessage("Traps Export Complete", "Saved traps report (${formatSize(bytes.size.toLong())}):\n\n$content")
+                        updateStatusBar("Exported traps .txt")
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { showSingleMessage("Export Error", "Error saving traps report: ${e.message}") }
                 }
             }
         }
@@ -1050,6 +1272,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val REQ_PICK_FILE = 1001
         private const val REQ_SAVE_CPP = 1002
+        private const val REQ_SAVE_TRAPS = 1003
         init { System.loadLibrary("ps2sdk_native") }
     }
 }
