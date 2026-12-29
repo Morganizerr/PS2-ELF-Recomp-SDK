@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2sdk/elf/elf_analyzer.hpp"
+#include "ps2sdk/ir/ir.hpp"
 #include "ps2sdk/mips/r5900_types.hpp"
 #include "ps2sdk/result.hpp"
 
@@ -17,11 +18,20 @@ struct UnsupportedInstructionRecord {
     std::string reason;
 };
 
+struct RecompileOptions {
+    ir::OptLevel opt_level = ir::OptLevel::O1;
+    bool emit_ir_comments = false;
+};
+
 struct RecompileOutput {
     std::string cpp_source;
     std::size_t function_count = 0;
+    std::size_t functions_analyzed = 0;
     std::size_t translated_instructions = 0;
     std::size_t unsupported_instructions = 0;
+    std::size_t ir_instruction_count = 0;
+    std::size_t ir_opts_applied = 0;
+    ir::IrOptStats ir_opt_stats{};
     std::vector<UnsupportedInstructionRecord> unsupported_report;
 };
 
@@ -29,7 +39,8 @@ class StaticRecompiler {
 public:
     [[nodiscard]] static Result<RecompileOutput> RecompileBuffer(
         std::span<const u8> elf_bytes,
-        const elf::ElfAnalysisResult& analysis);
+        const elf::ElfAnalysisResult& analysis,
+        RecompileOptions options = {});
 
     [[nodiscard]] static std::string TranslateInstruction(const mips::DecodedInstruction& d);
 };

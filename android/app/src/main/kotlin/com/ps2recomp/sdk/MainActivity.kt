@@ -25,7 +25,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.5.1).
+ * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.0).
  * Matte obsidian charcoal + warm amber-gold console studio theme.
  * Fixes AppCompatButton tab-text clipping by using crisp TextView pill tabs,
  * adds a left hardware telemetry rail on wide screens (Samsung DeX),

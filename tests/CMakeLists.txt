@@ -14,6 +14,7 @@ add_executable(ps2sdk_unit_tests
     unit/test_elf_parser.cpp
     unit/test_recomp_pipeline.cpp
     unit/test_differential.cpp
+    unit/test_v060_subsystems.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

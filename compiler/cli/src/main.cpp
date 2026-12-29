@@ -4,7 +4,12 @@
 #include "ps2sdk/elf/iso_extractor.hpp"
 #include "ps2sdk/game_profile.hpp"
 #include "ps2sdk/gs/gs_state.hpp"
+#include "ps2sdk/iop/iop_runtime.hpp"
 #include "ps2sdk/logger.hpp"
+#include "ps2sdk/mips/r5900_decoder.hpp"
+#include "ps2sdk/project/project_generator.hpp"
+#include "ps2sdk/spu2/spu2.hpp"
+#include "ps2sdk/vif/vif_packet.hpp"
 #include "ps2sdk/profiler/perf_metrics.hpp"
 #include "ps2sdk/recompiler/recompiler.hpp"
 #include "ps2sdk/vu/vector_unit.hpp"
@@ -23,7 +28,7 @@
 
 namespace {
 
-constexpr std::string_view kSdkVersion = "0.5.1";
+constexpr std::string_view kSdkVersion = "0.6.0";
 
 void PrintGlobalHelp() {
     std::cout
@@ -33,7 +38,9 @@ void PrintGlobalHelp() {
         << "  init       Create a starter per-game profile (game.toml or JSON)\n"
         << "  extract    List ISO9660 entries from a PS2 disc image\n"
         << "  inspect    Inspect a binary file (detect ELF32/ISO9660) and print summary\n"
-        << "  analyze    Run full PS2 ELF32 analysis (sections, segments, symbols, branches)\n"
+        << "  analyze      Run full PS2 ELF32 analysis (sections, segments, symbols, branches)\n"
+        << "  disassemble  Disassemble MIPS R5900 executable regions from a PS2 ELF32\n"
+        << "  project      Generate a standalone per-game project directory\n"
         << "  recompile  Translate PS2 ELF32 executable into native C++20 source\n"
         << "  validate   Validate a PS2 ELF32 executable and exit non-zero on errors\n"
         << "  report     Generate a text or JSON analysis report to stdout or file\n"
@@ -257,6 +264,72 @@ int CmdAnalyzeLike(std::string_view cmd, const std::vector<std::string>& args) {
     return 0;
 }
 
+int CmdDisassemble(const std::vector<std::string>& args) {
+    if (args.empty()) {
+        std::cout << "Usage: ps2recomp disassemble <ELF_PATH> [--limit <N>]\n";
+        return 1;
+    }
+    std::size_t limit = 64;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--limit" && i + 1 < args.size()) limit = static_cast<std::size_t>(std::stoul(args[++i]));
+    }
+    const auto bytes = ReadFileAll(args[0]);
+    if (bytes.empty()) {
+        ps2sdk::Logger::Instance().Error("cli", "Failed to read ELF file: " + args[0]);
+        return 1;
+    }
+    const auto res = ps2sdk::elf::ElfAnalyzer::AnalyzeBuffer(bytes, args[0]);
+    if (!res.Ok() || !res.Value().valid_ps2_elf) {
+        ps2sdk::Logger::Instance().Error("cli", "Invalid PS2 ELF32: " + args[0]);
+        return 1;
+    }
+    std::size_t printed = 0;
+    for (const auto& reg : res.Value().executable_regions) {
+        const auto insns = ps2sdk::elf::ElfAnalyzer::ExtractInstructions(bytes, reg);
+        if (!insns.Ok()) continue;
+        std::cout << "; Region " << reg.source_name << " @ 0x" << std::hex << reg.start_vaddr << std::dec << "\n";
+        for (const auto& iw : insns.Value()) {
+            const auto d = ps2sdk::mips::R5900Decoder::Decode(iw.vaddr, iw.raw);
+            std::cout << "  0x" << std::hex << std::setw(8) << std::setfill('0') << d.pc
+                      << "  " << std::setw(8) << d.raw << std::dec << "  "
+                      << ps2sdk::mips::R5900Decoder::Disassemble(d) << "\n";
+            if (++printed >= limit) return 0;
+        }
+    }
+    return 0;
+}
+
+int CmdProjectCreate(const std::vector<std::string>& args) {
+    ps2sdk::GameProfile profile;
+    std::string out_dir = "game_project";
+    std::string elf_path;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--id" && i + 1 < args.size()) profile.game_id = args[++i];
+        else if (args[i] == "--region" && i + 1 < args.size()) profile.region = args[++i];
+        else if (args[i] == "--title" && i + 1 < args.size()) profile.title = args[++i];
+        else if (args[i] == "--out" && i + 1 < args.size()) out_dir = args[++i];
+        else if (args[i] == "--elf" && i + 1 < args.size()) elf_path = args[++i];
+    }
+    profile.elf_path = elf_path;
+    ps2sdk::recompiler::RecompileOutput recomp;
+    if (!elf_path.empty()) {
+        const auto bytes = ReadFileAll(elf_path);
+        const auto analysis = ps2sdk::elf::ElfAnalyzer::AnalyzeBuffer(bytes, elf_path);
+        if (analysis.Ok() && analysis.Value().valid_ps2_elf) {
+            const auto r = ps2sdk::recompiler::StaticRecompiler::RecompileBuffer(bytes, analysis.Value());
+            if (r.Ok()) recomp = r.Value();
+        }
+    }
+    const auto gen = ps2sdk::project::ProjectGenerator::Generate(out_dir, profile, recomp);
+    if (!gen.Ok()) {
+        ps2sdk::Logger::Instance().Error("cli", gen.GetError().message);
+        return 1;
+    }
+    std::cout << "Generated per-game project in " << gen.Value().root_dir.string()
+              << " (" << gen.Value().files_written << " files)\n";
+    return 0;
+}
+
 int CmdBenchmark() {
     ps2sdk::ee::EeRuntime ee;
     ps2sdk::vu::VectorUnit vu0(0, 4096, 4096);
@@ -302,12 +375,39 @@ int CmdBenchmark() {
     }
 
     const auto snap = tracker.Compute(ee.MainRamSize(), 0, false);
+    const auto scene = vk.RenderTestScene(160, 120);
+
+    ps2sdk::iop::IopRuntime iop;
+    iop.Write32(0x00001000u, 0x24080005u);  // addiu $t0, $zero, 5
+    iop.Write32(0x00001004u, 0x25090007u);  // addiu $t1, $t0, 7
+    iop.SetPc(0x00001000u);
+    const std::size_t iop_steps = iop.RunSteps(2);
+
+    ps2sdk::vif::VifState vif_state;
+    const std::array<ps2sdk::u32, 3> vif_words = {0x01000104u, 0x0700ABCDu, 0x14000000u};
+    ps2sdk::vif::VifPacketDecoder::DecodeWords(vif_words, vif_state);
+
+    ps2sdk::spu2::Spu2State spu2;
+    std::array<ps2sdk::u8, 16> adpcm{};
+    adpcm[0] = 0x00;  // predict 0, shift 0
+    adpcm[1] = 0x02;  // loop flag
+    adpcm[2] = 0x33;
+    spu2.WriteRamBlock(0, adpcm);
+    spu2.cores[0][0].start_addr = 0;
+    spu2.KeyOn(0, 0);
+    std::array<ps2sdk::i16, 56> pcm{};
+    spu2.MixSamples(pcm);
+
     std::cout << "PS2 ELF Recomp SDK v" << kSdkVersion << " Live Micro-Benchmark:\n"
               << "  EE Steps Executed:   " << steps << " (" << ee.Stats().branch_count << " branches)\n"
               << "  EE Loop Time:        " << std::fixed << std::setprecision(3) << ee_ms << " ms\n"
               << "  VU0 Ops Executed:    " << vu0.OpsExecuted() << "\n"
+              << "  IOP Steps Executed:  " << iop_steps << " ($t1=" << iop.GetGpr(9) << ")\n"
+              << "  VIF Cmds Processed:  " << vif_state.commands_processed << "\n"
               << "  GS Draw Calls:       " << gs.draw_calls << " (" << gs.pixels_written << " px)\n"
+              << "  Vulkan Test Scene:   " << (scene.passed ? "PASS" : "FAIL") << " (" << scene.fb_width << "x" << scene.fb_height << ")\n"
               << "  Vulkan Frames Staged:" << vk.FramesSubmitted() << "\n"
+              << "  SPU2 ADPCM Blocks:   " << spu2.adpcm_blocks_decoded << " (" << spu2.frames_mixed << " frames)\n"
               << "  Avg Stage Frame:     " << snap.avg_frame_ms << " ms\n"
               << "  EE Main RAM:         " << (snap.ram_bytes / (1024 * 1024)) << " MB\n";
     return 0;
@@ -340,7 +440,9 @@ int main(int argc, char** argv) {
     if (command == "inspect")   return CmdAnalyzeLike("inspect", remaining);
     if (command == "analyze")   return CmdAnalyzeLike("analyze", remaining);
     if (command == "validate")  return CmdAnalyzeLike("validate", remaining);
-    if (command == "report")    return CmdAnalyzeLike("report", remaining);
+    if (command == "report")      return CmdAnalyzeLike("report", remaining);
+    if (command == "disassemble") return CmdDisassemble(remaining);
+    if (command == "project")     return CmdProjectCreate(remaining);
     if (command == "recompile") return CmdRecompile(remaining);
     if (command == "benchmark") return CmdBenchmark();
     if (command == "build" || command == "package") {

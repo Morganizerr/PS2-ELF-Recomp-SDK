@@ -62,6 +62,27 @@ struct TraceEntry {
     bool interpreted = false;
 };
 
+struct EeSnapshot {
+    u32 version = 1;
+    ExecutionMode mode = ExecutionMode::Mixed;
+    std::array<Reg128, 32> gpr{};
+    std::array<u32, 32> cop0{};
+    std::array<u32, 32> cop1_ctrl{};
+    std::array<float, 32> fpr{};
+    float fpu_acc = 0.0f;
+    bool fpu_cond = false;
+    bool interrupts_enabled = false;
+    u64 hi = 0, lo = 0;
+    u64 hi1 = 0, lo1 = 0;
+    GuestAddress pc = 0;
+    bool branch_pending = false;
+    bool in_delay_slot = false;
+    bool nullify_delay_slot = false;
+    GuestAddress branch_target = 0;
+    std::array<u8, kScratchpadSize> scratchpad{};
+    std::vector<u8> main_ram;
+};
+
 class EeRuntime {
 public:
     using FunctionHandler = std::function<void(EeRuntime&)>;
@@ -72,6 +93,10 @@ public:
     explicit EeRuntime(std::size_t main_ram_bytes = kMainRamSize);
 
     void Reset();
+
+    // Runtime state serialization (GPR/COP0/COP1/HI/LO/PC/branch/scratchpad/optional RAM)
+    [[nodiscard]] EeSnapshot SaveState(bool include_ram = true) const;
+    bool LoadState(const EeSnapshot& snap);
 
     // Execution mode control
     void SetExecutionMode(ExecutionMode mode) noexcept { mode_ = mode; }

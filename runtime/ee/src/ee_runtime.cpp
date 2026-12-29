@@ -894,4 +894,62 @@ std::size_t EeRuntime::RunInterpreter(
     return steps;
 }
 
+
+EeSnapshot EeRuntime::SaveState(bool include_ram) const {
+    EeSnapshot snap;
+    snap.version = 1;
+    snap.mode = mode_;
+    snap.gpr = gpr_;
+    snap.cop0 = cop0_;
+    snap.cop1_ctrl = cop1_ctrl_;
+    snap.fpr = fpr_;
+    snap.fpu_acc = fpu_acc_;
+    snap.fpu_cond = fpu_cond_;
+    snap.interrupts_enabled = interrupts_enabled_;
+    snap.hi = hi_;
+    snap.lo = lo_;
+    snap.hi1 = hi1_;
+    snap.lo1 = lo1_;
+    snap.pc = pc_;
+    snap.branch_pending = branch_pending_;
+    snap.in_delay_slot = in_delay_slot_;
+    snap.nullify_delay_slot = nullify_delay_slot_;
+    snap.branch_target = branch_target_;
+    snap.scratchpad = scratchpad_;
+    if (include_ram) {
+        snap.main_ram = main_ram_;
+    }
+    return snap;
+}
+
+bool EeRuntime::LoadState(const EeSnapshot& snap) {
+    if (snap.version != 1) return false;
+    if (!snap.main_ram.empty() && snap.main_ram.size() != main_ram_.size()) {
+        return false;
+    }
+    mode_ = snap.mode;
+    gpr_ = snap.gpr;
+    gpr_[0] = Reg128{};
+    cop0_ = snap.cop0;
+    cop1_ctrl_ = snap.cop1_ctrl;
+    fpr_ = snap.fpr;
+    fpu_acc_ = snap.fpu_acc;
+    fpu_cond_ = snap.fpu_cond;
+    interrupts_enabled_ = snap.interrupts_enabled;
+    hi_ = snap.hi;
+    lo_ = snap.lo;
+    hi1_ = snap.hi1;
+    lo1_ = snap.lo1;
+    pc_ = snap.pc;
+    branch_pending_ = snap.branch_pending;
+    in_delay_slot_ = snap.in_delay_slot;
+    nullify_delay_slot_ = snap.nullify_delay_slot;
+    branch_target_ = snap.branch_target;
+    scratchpad_ = snap.scratchpad;
+    if (!snap.main_ram.empty()) {
+        main_ram_ = snap.main_ram;
+    }
+    return true;
+}
+
 }  // namespace ps2sdk::ee

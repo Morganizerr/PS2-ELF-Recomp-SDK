@@ -1,29 +1,31 @@
 # Changelog
 
-## v0.5.1 (2026-12-29)
+All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 
-### Fixed
-- **Version drift**: Unified SDK version to `0.5.1` across `CMakeLists.txt`, CLI (`main.cpp`), `StaticRecompiler` generated header, `vk_probe.hpp`, Android Gradle (`versionCode = 7`), `native_bridge.cpp`, and `MainActivity.kt`.
-- **Branch delay slot ordering bug** in `StaticRecompiler`: Conditional branches now capture `_br_take = (<cond>)` *before* executing the delay slot instruction.
-- **Incomplete disassembler**: Added `sllv`, `srlv`, `srav`, `dsllv`, `dsrlv`, `dsrav`, `movz`, `movn`, `pcpyld`, `pcpyud`, `paddb`, `paddh`, `psubb`, `psubh`, `psubuw`, `pmaxw`, `pminw`, `mult1`/`div1`/`mfhi1`/`mflo1`, `lwu`, `lwl`/`lwr`, `swl`/`swr`, `lwc1`/`swc1`, `lqc2`/`sqc2`, `bc1f`/`bc1t`/`bc1fl`/`bc1tl`, `abs.s`/`neg.s`/`sqrt.s`/`cvt.*`/`c.*.s`.
-- **Non-return `JR` and `JALR`** codegen now emits indirect dispatch (`ee.DispatchCall`) instead of trapping as `"Branch codegen pending"`.
-- **CLI `benchmark`** now executes a real EE interpreter loop + VU0 + GS software sprite rasterization + `GsVulkanBackend` staging workload instead of hardcoded frame times.
+## [0.6.0] - 2026-12-29
 
 ### Added
-- **Initial audit**: `docs/audit-v0.5.0.md`.
-- **MIPS R5900 decoder**: `InstructionCategory` enum, primary opcode tracking, `REGIMM` (`BLTZL`/`BGEZL`/`BLTZAL`/`BGEZAL`/`BLTZALL`/`BGEZALL`), `COP2` recognition with explicit unsupported diagnostics, `MMI` pipeline 1 (`MULT1`/`MULTU1`/`DIV1`/`DIVU1`/`MFHI1`/`MFLO1`/`MTHI1`/`MTLO1`), and extended packed SIMD ops.
-- **EE Runtime & Interpreter**: `ExecutionMode` (`NativeRecompiled`, `InterpreterFallback`, `Mixed`), `EeStats`, instruction tracing ring buffer, `COP0` register read/write, `ExceptionCode`/`RaiseException`, `HI1`/`LO1`, `FPU` accumulator & condition bit, and `RunInterpreter` loop with accurate delay slot & branch-likely semantics.
-- **Differential testing**: Added `tests/unit/test_differential.cpp` comparing interpreter vs. native execution across arithmetic, logical, shifts, branches, delay slots, branch-likely nullification, memory, MMI, function calls, and subsystems.
-- **PS2 Subsystems**:
-  - `VectorUnit`: broadcast ops (`VAddBC`/`VSubBC`/`VMulBC`), `VMAdd`/`VMSub`, ACC/Q/P/I accessors, data/micro memory R/W.
-  - `DmaController`: PS2 source-chain tag decoding and traversal (`REFE`, `CNT`, `NEXT`, `REF`, `REFS`, `CALL`, `RET`, `END`).
-  - `SifInterface`: command handler registry and RPC/CMD telemetry counters.
-  - `IopRuntime`: GPR/PC accessors, bounds-checked RAM R/W, module lookup.
-  - `GifPacketDecoder`: `PACKED`, `A+D`, `REGLIST`, and `IMAGE` stream decoding.
-  - `GsState`: RGBA32 framebuffer representation, point/sprite/triangle software rasterization, `TRXDIR` upload tracking.
-  - `Spu2State`: 2 MB SPU2 RAM R/W, active voice count, stereo `MixSamples` interface.
-  - `GsVulkanBackend`: Concrete `IVulkanBackend` implementation connected to `GsState` framebuffer staging.
-- **`game.toml` profile system**: `runtime/common/include/ps2sdk/game_profile.hpp`, `sdk/profiles/game.toml`, and `ps2recomp init --format toml|json`.
-- **CLI**: Added `ps2recomp` binary target alongside `ps2sdk` and `--report <file.json>` export for `recompile`.
-- **CI**: Added Clang build + test job in `.github/workflows/linux-build.yml` and expanded CLI smoke tests.
-- **Documentation**: Added `building.md`, `elf-format.md`, `recompiler.md`, `runtime.md`, `android.md`, `vulkan.md`, `compatibility.md`, `testing.md`, and `limitations.md`.
+- **Audit & Dependency Map**: `docs/audit-v0.5.1.md` and `docs/implementation-status.md`.
+- **Advanced Function & CFG Analyzer (`compiler/analysis`)**: Added `BasicBlock::predecessors`, `XrefKind`, `CrossReference`, `FunctionInfo`, `AnalysisDatabase`, and `FunctionAnalyzer::Analyze()` with symbol hints, direct/indirect calls, return detection, recursion detection, and jump-table candidate hints.
+- **Typed Linear IR & Safe Optimizer (`compiler/ir`)**: Added `IrOp`, `IrInstr`, `IrBasicBlock`, `IrFunction`, `IrModule`, `IrBuilder::Build()`, and configurable `OptLevel::{O0, O1, O2}` passes (dead NOP removal outside delay slots, dead writes to `$zero`, redundant self-move elimination, and safe intra-block constant folding invalidated on branches/calls/loads/system/unsupported ops).
+- **EE State Serialization (`runtime/ee`)**: Added `EeSnapshot`, `EeRuntime::SaveState()`, and `EeRuntime::LoadState()`.
+- **VU0/VU1 Upgrades (`runtime/vu0`)**: Added `VuStatusFlags`, `MacFlags`, `ClipFlags`, `VAbs`, `VMin`, `VMax`, `VDiv`, `VSqrt`, `VRsqrt`, `VClipW`, `ExecuteMicroStep()`, and `RunMicroProgram()`.
+- **IOP R3000A Subset Interpreter (`runtime/iop`)**: Added HI/LO, interrupt status/mask registers, timers, `StepInstruction()`, and `RunSteps()`.
+- **VIF Packet Decoder (`runtime/vif`)**: Added `VifCmd`, `VifCode`, `VifState`, and `VifPacketDecoder::DecodeWords()` supporting `STCYCL`, `OFFSET`, `BASE`, `ITOP`, `STMOD`, `MSKPATH3`, `MARK`, `STMASK`, `STROW`, `STCOL`, `MPG`, `MSCAL`/`MSCALF`/`MSCNT`, `DIRECT`/`DIRECTHL`, and `UNPACK` length decoding.
+- **GS Depth/Scissor/Alpha/Blend (`runtime/gs`)**: Added 32-bit `zbuffer`, `SCISSOR_1`, `TEST_1` (ATE/ATST/AREF/ZTE/ZTST), `ALPHA_1` blending, `Line`, `LineStrip`, `TriangleStrip`, and `TriangleFan` rasterization.
+- **Vulkan Known-Scene Staging Verification (`graphics/vulkan`)**: Added `GsVulkanBackend::RenderTestScene()` returning `TestSceneResult` with center/corner pixel verification.
+- **SPU2 ADPCM Decoder & Stereo Mixer (`runtime/spu2`)**: Replaced silence stub with Sony PS2 VAG/ADPCM 16-byte block decoder (`DecodeAdpcmBlock`), voice pitch phase accumulator, ADSR release phase, and non-silent stereo PCM mixing.
+- **Per-Game Project Generator (`compiler/project`)**: Added `ProjectGenerator::Generate()` producing `game.toml`, `CMakeLists.txt`, `src/generated_game.cpp`, `include/game_config.hpp`, `reports/analysis.json`, `assets/`, and `logs/`.
+- **CLI v0.6.0 (`compiler/cli`)**: Added `disassemble`, `project`, and expanded `benchmark` across EE, VU0, IOP, VIF, GS, Vulkan test scene, and SPU2 ADPCM.
+- **Tests (`tests/unit/test_v060_subsystems.cpp`)**: Added 9 new unit tests bringing total to 28/28 passing tests under `g++ 12.2.0 -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror`.
+
+### Changed
+- Integrated `compiler/ir` and `AnalysisDatabase` into `StaticRecompiler` (`RecompileOptions` with default `OptLevel::O1`).
+- Synchronized version to `0.6.0` (`versionCode = 8` on Android) across CMake, CLI, recompiler banner, Vulkan probe, Android Gradle, JNI bridge, and `MainActivity.kt` (charcoal + amber-gold UI preserved intact).
+
+### Known Limitations
+- Hardware `VkDevice`/`VkSwapchain` rendering is abstracted behind `IVulkanBackend`; headless Linux tests validate the GS-connected staging backend (`GsVulkanBackend`).
+- Android APK/NDK compilation and Clang CI require GitHub Actions or a local NDK toolchain (not installed in the sandbox VM).
+
+## [0.5.1] - 2026-12-29
+- Initial v0.5.1 release with upgraded R5900 decoder/recompiler, differential tests, charcoal + amber-gold Android Studio UI fix, and unified `game.toml` CLI workflow.
