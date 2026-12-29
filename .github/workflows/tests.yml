@@ -7,7 +7,7 @@ on:
     branches: [ main, master ]
 
 jobs:
-  unit-tests:
+  unit-and-differential-tests:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -21,7 +21,7 @@ jobs:
       - name: Configure (Debug, Ninja)
         run: cmake --preset linux-debug
 
-      - name: Build tests
+      - name: Build unit and differential tests
         run: cmake --build --preset linux-debug --parallel
 
       - name: Run GoogleTest suite via CTest

@@ -164,7 +164,7 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
         const auto& u = recomp.unsupported_report[i];
         oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << u.pc
             << " raw=0x" << std::setw(8) << u.raw << std::dec
-            << "  " << u.reason << "\n";
+            << " op=0x" << std::hex << std::setw(2) << static_cast<int>(u.primary_opcode) << std::dec << " [" << u.category << "]  " << u.reason << "\n";
     }
     if (recomp.unsupported_report.size() > limit) {
         oss << "... +" << (recomp.unsupported_report.size() - limit) << " more.\n";
@@ -176,8 +176,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.5.0 (PS5-style UI + launcher icon)");
-    return env->NewStringUTF("0.5.0 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.5.1 (ARM64 + R5900 + Vulkan)");
+    return env->NewStringUTF("0.5.1 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

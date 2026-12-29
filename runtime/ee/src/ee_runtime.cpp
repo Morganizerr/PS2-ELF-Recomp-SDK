@@ -4,10 +4,22 @@
 #include "ps2sdk/mips/r5900_decoder.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
-#include <limits>
+#include <iomanip>
+#include <sstream>
 
 namespace ps2sdk::ee {
+
+namespace {
+
+std::string Hex32(u32 v) {
+    std::ostringstream oss;
+    oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << v;
+    return oss.str();
+}
+
+}  // namespace
 
 EeRuntime::EeRuntime(std::size_t main_ram_bytes)
     : main_ram_(main_ram_bytes, 0) {
@@ -19,14 +31,20 @@ void EeRuntime::Reset() {
     cop0_.fill(0);
     cop1_ctrl_.fill(0);
     fpr_.fill(0.0f);
+    fpu_acc_ = 0.0f;
+    fpu_cond_ = false;
     interrupts_enabled_ = false;
     hi_ = 0;
     lo_ = 0;
+    hi1_ = 0;
+    lo1_ = 0;
     pc_ = 0;
+    ClearBranchState();
     std::fill(main_ram_.begin(), main_ram_.end(), u8{0});
     scratchpad_.fill(0);
-    unsupported_traps_ = 0;
-    syscalls_ = 0;
+    stats_ = EeStats{};
+    trace_.clear();
+    last_unsupported_diag_.clear();
 }
 
 u32 EeRuntime::GetGprU32(u8 reg) const noexcept {
@@ -67,6 +85,109 @@ void EeRuntime::SetGpr128(u8 reg, Reg128 value) noexcept {
     gpr_[reg] = value;
 }
 
+void EeRuntime::ExecMult(u8 rs, u8 rt) noexcept {
+    const i64 prod = static_cast<i64>(GetGprI32(rs)) * static_cast<i64>(GetGprI32(rt));
+    lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(prod & 0xFFFFFFFFLL)));
+    hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>((prod >> 32) & 0xFFFFFFFFLL)));
+}
+
+void EeRuntime::ExecMultu(u8 rs, u8 rt) noexcept {
+    const u64 prod = static_cast<u64>(GetGprU32(rs)) * static_cast<u64>(GetGprU32(rt));
+    lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(prod & 0xFFFFFFFFull)));
+    hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>((prod >> 32) & 0xFFFFFFFFull)));
+}
+
+void EeRuntime::ExecDiv(u8 rs, u8 rt) noexcept {
+    const i32 num = GetGprI32(rs);
+    const i32 denom = GetGprI32(rt);
+    if (denom == 0) {
+        lo_ = num < 0 ? 1ull : 0xFFFFFFFFFFFFFFFFull;
+        hi_ = static_cast<u64>(static_cast<i64>(num));
+        return;
+    }
+    if (num == static_cast<i32>(0x80000000u) && denom == -1) {
+        lo_ = static_cast<u64>(static_cast<i64>(num));
+        hi_ = 0;
+        return;
+    }
+    lo_ = static_cast<u64>(static_cast<i64>(num / denom));
+    hi_ = static_cast<u64>(static_cast<i64>(num % denom));
+}
+
+void EeRuntime::ExecDivu(u8 rs, u8 rt) noexcept {
+    const u32 num = GetGprU32(rs);
+    const u32 denom = GetGprU32(rt);
+    if (denom == 0) {
+        lo_ = 0xFFFFFFFFFFFFFFFFull;
+        hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num)));
+        return;
+    }
+    lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num / denom)));
+    hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num % denom)));
+}
+
+void EeRuntime::ExecMult1(u8 rs, u8 rt) noexcept {
+    const i64 prod = static_cast<i64>(GetGprI32(rs)) * static_cast<i64>(GetGprI32(rt));
+    lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(prod & 0xFFFFFFFFLL)));
+    hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>((prod >> 32) & 0xFFFFFFFFLL)));
+}
+
+void EeRuntime::ExecMultu1(u8 rs, u8 rt) noexcept {
+    const u64 prod = static_cast<u64>(GetGprU32(rs)) * static_cast<u64>(GetGprU32(rt));
+    lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(prod & 0xFFFFFFFFull)));
+    hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>((prod >> 32) & 0xFFFFFFFFull)));
+}
+
+void EeRuntime::ExecDiv1(u8 rs, u8 rt) noexcept {
+    const i32 num = GetGprI32(rs);
+    const i32 denom = GetGprI32(rt);
+    if (denom == 0) {
+        lo1_ = num < 0 ? 1ull : 0xFFFFFFFFFFFFFFFFull;
+        hi1_ = static_cast<u64>(static_cast<i64>(num));
+        return;
+    }
+    if (num == static_cast<i32>(0x80000000u) && denom == -1) {
+        lo1_ = static_cast<u64>(static_cast<i64>(num));
+        hi1_ = 0;
+        return;
+    }
+    lo1_ = static_cast<u64>(static_cast<i64>(num / denom));
+    hi1_ = static_cast<u64>(static_cast<i64>(num % denom));
+}
+
+void EeRuntime::ExecDivu1(u8 rs, u8 rt) noexcept {
+    const u32 num = GetGprU32(rs);
+    const u32 denom = GetGprU32(rt);
+    if (denom == 0) {
+        lo1_ = 0xFFFFFFFFFFFFFFFFull;
+        hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num)));
+        return;
+    }
+    lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num / denom)));
+    hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num % denom)));
+}
+
+u32 EeRuntime::GetCop0(u8 reg) const noexcept {
+    return reg < 32 ? cop0_[reg] : 0u;
+}
+
+void EeRuntime::SetCop0(u8 reg, u32 value) noexcept {
+    if (reg >= 32) return;
+    cop0_[reg] = value;
+    if (reg == kCop0Status) {
+        interrupts_enabled_ = (value & (1u << 16)) != 0 || (value & 1u) != 0;
+    }
+}
+
+void EeRuntime::SetInterruptsEnabled(bool enabled) noexcept {
+    interrupts_enabled_ = enabled;
+    if (enabled) {
+        cop0_[kCop0Status] |= (1u << 16);
+    } else {
+        cop0_[kCop0Status] &= ~(1u << 16);
+    }
+}
+
 float EeRuntime::GetFpr(u8 reg) const noexcept {
     return reg < 32 ? fpr_[reg] : 0.0f;
 }
@@ -75,12 +196,66 @@ void EeRuntime::SetFpr(u8 reg, float value) noexcept {
     if (reg < 32) fpr_[reg] = value;
 }
 
+void EeRuntime::SetFpuCond(bool cond) noexcept {
+    fpu_cond_ = cond;
+    if (cond) {
+        cop1_ctrl_[31] |= (1u << 23);
+    } else {
+        cop1_ctrl_[31] &= ~(1u << 23);
+    }
+}
+
 u32 EeRuntime::GetCop1Ctrl(u8 reg) const noexcept {
     return reg < 32 ? cop1_ctrl_[reg] : 0u;
 }
 
 void EeRuntime::SetCop1Ctrl(u8 reg, u32 value) noexcept {
-    if (reg < 32) cop1_ctrl_[reg] = value;
+    if (reg < 32) {
+        cop1_ctrl_[reg] = value;
+        if (reg == 31) {
+            fpu_cond_ = (value & (1u << 23)) != 0;
+        }
+    }
+}
+
+void EeRuntime::ExecMtc1(u8 rt, u8 fs) noexcept {
+    const u32 bits = GetGprU32(rt);
+    float f = 0.0f;
+    std::memcpy(&f, &bits, 4);
+    SetFpr(fs, f);
+}
+
+void EeRuntime::ExecMfc1(u8 rt, u8 fs) noexcept {
+    const float f = GetFpr(fs);
+    u32 bits = 0;
+    std::memcpy(&bits, &f, 4);
+    SetGprU32(rt, bits);
+}
+
+void EeRuntime::ExecMmiPaddb(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u8 ab[16], bb[16], rb[16];
+    std::memcpy(ab, &a, 16);
+    std::memcpy(bb, &b, 16);
+    for (int i = 0; i < 16; ++i) rb[i] = static_cast<u8>(ab[i] + bb[i]);
+    Reg128 res{};
+    std::memcpy(&res, rb, 16);
+    SetGpr128(rd, res);
+}
+
+void EeRuntime::ExecMmiPaddh(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u16 ah[8], bh[8], rh[8];
+    std::memcpy(ah, &a, 16);
+    std::memcpy(bh, &b, 16);
+    for (int i = 0; i < 8; ++i) rh[i] = static_cast<u16>(ah[i] + bh[i]);
+    Reg128 res{};
+    std::memcpy(&res, rh, 16);
+    SetGpr128(rd, res);
 }
 
 void EeRuntime::ExecMmiPaddw(u8 rd, u8 rs, u8 rt) noexcept {
@@ -112,6 +287,32 @@ void EeRuntime::ExecMmiPadduw(u8 rd, u8 rs, u8 rt) noexcept {
     SetGpr128(rd, res);
 }
 
+void EeRuntime::ExecMmiPsubb(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u8 ab[16], bb[16], rb[16];
+    std::memcpy(ab, &a, 16);
+    std::memcpy(bb, &b, 16);
+    for (int i = 0; i < 16; ++i) rb[i] = static_cast<u8>(ab[i] - bb[i]);
+    Reg128 res{};
+    std::memcpy(&res, rb, 16);
+    SetGpr128(rd, res);
+}
+
+void EeRuntime::ExecMmiPsubh(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u16 ah[8], bh[8], rh[8];
+    std::memcpy(ah, &a, 16);
+    std::memcpy(bh, &b, 16);
+    for (int i = 0; i < 8; ++i) rh[i] = static_cast<u16>(ah[i] - bh[i]);
+    Reg128 res{};
+    std::memcpy(&res, rh, 16);
+    SetGpr128(rd, res);
+}
+
 void EeRuntime::ExecMmiPsubw(u8 rd, u8 rs, u8 rt) noexcept {
     if (rd == 0) return;
     const Reg128 a = GetGpr128(rs);
@@ -120,6 +321,45 @@ void EeRuntime::ExecMmiPsubw(u8 rd, u8 rs, u8 rt) noexcept {
     std::memcpy(aw, &a, 16);
     std::memcpy(bw, &b, 16);
     for (int i = 0; i < 4; ++i) rw[i] = aw[i] - bw[i];
+    Reg128 res{};
+    std::memcpy(&res, rw, 16);
+    SetGpr128(rd, res);
+}
+
+void EeRuntime::ExecMmiPsubuw(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    u32 aw[4], bw[4], rw[4];
+    std::memcpy(aw, &a, 16);
+    std::memcpy(bw, &b, 16);
+    for (int i = 0; i < 4; ++i) rw[i] = (aw[i] > bw[i]) ? (aw[i] - bw[i]) : 0u;
+    Reg128 res{};
+    std::memcpy(&res, rw, 16);
+    SetGpr128(rd, res);
+}
+
+void EeRuntime::ExecMmiPmaxw(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    i32 aw[4], bw[4], rw[4];
+    std::memcpy(aw, &a, 16);
+    std::memcpy(bw, &b, 16);
+    for (int i = 0; i < 4; ++i) rw[i] = std::max(aw[i], bw[i]);
+    Reg128 res{};
+    std::memcpy(&res, rw, 16);
+    SetGpr128(rd, res);
+}
+
+void EeRuntime::ExecMmiPminw(u8 rd, u8 rs, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    i32 aw[4], bw[4], rw[4];
+    std::memcpy(aw, &a, 16);
+    std::memcpy(bw, &b, 16);
+    for (int i = 0; i < 4; ++i) rw[i] = std::min(aw[i], bw[i]);
     Reg128 res{};
     std::memcpy(&res, rw, 16);
     SetGpr128(rd, res);
@@ -147,6 +387,18 @@ void EeRuntime::ExecMmiPnor(u8 rd, u8 rs, u8 rt) noexcept {
     const Reg128 a = GetGpr128(rs);
     const Reg128 b = GetGpr128(rt);
     SetGpr128(rd, Reg128{~(a.lo | b.lo), ~(a.hi | b.hi)});
+}
+
+void EeRuntime::ExecMmiPcpyld(u8 rd, u8 rs, u8 rt) noexcept {
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    SetGpr128(rd, Reg128{b.lo, a.lo});
+}
+
+void EeRuntime::ExecMmiPcpyud(u8 rd, u8 rs, u8 rt) noexcept {
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    SetGpr128(rd, Reg128{a.hi, b.hi});
 }
 
 u8* EeRuntime::MapAddress(GuestAddress addr, std::size_t access_size) {
@@ -230,17 +482,42 @@ void EeRuntime::Write128(GuestAddress addr, Reg128 value) {
     if (p) std::memcpy(p, &value, 16);
 }
 
+bool EeRuntime::LoadBuffer(GuestAddress vaddr, const u8* src, std::size_t size) {
+    if (!src || size == 0) return true;
+    u8* dst = MapAddress(vaddr, size);
+    if (!dst) return false;
+    std::memcpy(dst, src, size);
+    return true;
+}
+
 void EeRuntime::RegisterFunction(GuestAddress vaddr, FunctionHandler fn) {
     dispatch_table_[vaddr] = std::move(fn);
 }
 
+bool EeRuntime::HasFunction(GuestAddress vaddr) const {
+    return dispatch_table_.find(vaddr) != dispatch_table_.end();
+}
+
 void EeRuntime::DispatchCall(GuestAddress vaddr) {
+    if (mode_ == ExecutionMode::InterpreterFallback) {
+        ++stats_.fallback_transitions;
+        RunInterpreter(vaddr, 100000, GetGprU32(31));
+        return;
+    }
     const auto it = dispatch_table_.find(vaddr);
     if (it != dispatch_table_.end() && it->second) {
         it->second(*this);
         return;
     }
-    Logger::Instance().Warn("ee-runtime", "Unregistered call target");
+    if (mode_ == ExecutionMode::Mixed) {
+        const u32 word = Read32(vaddr);
+        if (word != 0) {
+            ++stats_.fallback_transitions;
+            RunInterpreter(vaddr, 100000, GetGprU32(31));
+            return;
+        }
+    }
+    Logger::Instance().Warn("ee-runtime", "Unregistered call target " + Hex32(vaddr));
 }
 
 void EeRuntime::SetSyscallHandler(SyscallHandler handler) {
@@ -251,26 +528,85 @@ void EeRuntime::SetUnsupportedHandler(UnsupportedHandler handler) {
     unsupported_handler_ = std::move(handler);
 }
 
+void EeRuntime::SetExceptionHandler(ExceptionHandler handler) {
+    exception_handler_ = std::move(handler);
+}
+
 void EeRuntime::HandleSyscall(GuestAddress pc) {
-    ++syscalls_;
+    ++stats_.syscall_count;
+    cop0_[kCop0Epc] = pc;
+    cop0_[kCop0Cause] = static_cast<u32>(ExceptionCode::Syscall) << 2;
     const u32 syscall_id = GetGprU32(3);  // $v1 holds PS2 EE syscall number
     if (syscall_handler_) {
         syscall_handler_(*this, pc, syscall_id);
     }
 }
 
+void EeRuntime::HandleBreak(GuestAddress pc) {
+    RaiseException(ExceptionCode::Breakpoint, pc);
+}
+
+void EeRuntime::RaiseException(ExceptionCode code, GuestAddress pc) {
+    ++stats_.exception_count;
+    cop0_[kCop0Epc] = pc;
+    cop0_[kCop0Cause] = static_cast<u32>(code) << 2;
+    if (exception_handler_) {
+        exception_handler_(*this, code, pc);
+    }
+}
+
 void EeRuntime::HandleUnsupported(GuestAddress pc, u32 raw) {
-    ++unsupported_traps_;
+    ++stats_.unsupported_instructions;
+    const auto d = mips::R5900Decoder::Decode(pc, raw);
+    std::ostringstream oss;
+    oss << "Unsupported R5900 instruction at " << Hex32(pc)
+        << " raw=" << Hex32(raw)
+        << " op=0x" << std::hex << static_cast<int>(d.primary_opcode) << std::dec
+        << " category=" << mips::CategoryToString(d.category)
+        << " reason=" << (d.note.empty() ? "unimplemented opcode" : d.note);
+    last_unsupported_diag_ = oss.str();
     if (unsupported_handler_) {
         unsupported_handler_(*this, pc, raw);
     } else {
-        Logger::Instance().Error("ee-runtime", "Unsupported R5900 instruction trap");
+        Logger::Instance().Error("ee-runtime", last_unsupported_diag_);
     }
+}
+
+void EeRuntime::SetTraceEnabled(bool enabled, std::size_t max_entries) {
+    trace_enabled_ = enabled;
+    trace_limit_ = max_entries;
+    if (!enabled) trace_.clear();
+}
+
+void EeRuntime::RecordTrace(GuestAddress pc, u32 raw, bool interpreted) {
+    if (!trace_enabled_ || trace_limit_ == 0) return;
+    if (trace_.size() >= trace_limit_) {
+        trace_.pop_front();
+    }
+    trace_.push_back(TraceEntry{pc, raw, interpreted});
 }
 
 bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
     pc_ = pc;
+    ++stats_.interpreter_instructions;
+    ++stats_.total_instructions;
+    RecordTrace(pc, raw, true);
+
     const auto d = mips::R5900Decoder::Decode(pc, raw);
+    auto schedule_branch = [&](bool cond, GuestAddress target, bool likely) {
+        ++stats_.branch_count;
+        if (cond) {
+            branch_pending_ = true;
+            branch_target_ = target;
+            in_delay_slot_ = true;
+            nullify_delay_slot_ = false;
+        } else if (likely) {
+            branch_pending_ = false;
+            in_delay_slot_ = false;
+            nullify_delay_slot_ = true;
+        }
+    };
+
     switch (d.opcode) {
         case mips::Opcode::Nop:    return true;
         case mips::Opcode::Sync:   return true;
@@ -288,102 +624,274 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Or:     SetGprU64(d.rd, GetGprU64(d.rs) | GetGprU64(d.rt)); return true;
         case mips::Opcode::Xor:    SetGprU64(d.rd, GetGprU64(d.rs) ^ GetGprU64(d.rt)); return true;
         case mips::Opcode::Nor:    SetGprU64(d.rd, ~(GetGprU64(d.rs) | GetGprU64(d.rt))); return true;
+        case mips::Opcode::Movz:   if (GetGprU64(d.rt) == 0) SetGprU64(d.rd, GetGprU64(d.rs)); return true;
+        case mips::Opcode::Movn:   if (GetGprU64(d.rt) != 0) SetGprU64(d.rd, GetGprU64(d.rs)); return true;
         case mips::Opcode::Slt:    SetGprU32(d.rd, GetGprI64(d.rs) < GetGprI64(d.rt) ? 1u : 0u); return true;
         case mips::Opcode::Sltu:   SetGprU32(d.rd, GetGprU64(d.rs) < GetGprU64(d.rt) ? 1u : 0u); return true;
         case mips::Opcode::Sll:    SetGprU32(d.rd, GetGprU32(d.rt) << d.sa); return true;
         case mips::Opcode::Srl:    SetGprU32(d.rd, GetGprU32(d.rt) >> d.sa); return true;
         case mips::Opcode::Sra:    SetGprU32(d.rd, static_cast<u32>(GetGprI32(d.rt) >> d.sa)); return true;
+        case mips::Opcode::Sllv:   SetGprU32(d.rd, GetGprU32(d.rt) << (GetGprU32(d.rs) & 0x1Fu)); return true;
+        case mips::Opcode::Srlv:   SetGprU32(d.rd, GetGprU32(d.rt) >> (GetGprU32(d.rs) & 0x1Fu)); return true;
+        case mips::Opcode::Srav:   SetGprU32(d.rd, static_cast<u32>(GetGprI32(d.rt) >> (GetGprU32(d.rs) & 0x1Fu))); return true;
+        case mips::Opcode::Dsllv:  SetGprU64(d.rd, GetGprU64(d.rt) << (GetGprU32(d.rs) & 0x3Fu)); return true;
+        case mips::Opcode::Dsrlv:  SetGprU64(d.rd, GetGprU64(d.rt) >> (GetGprU32(d.rs) & 0x3Fu)); return true;
+        case mips::Opcode::Dsrav:  SetGprU64(d.rd, static_cast<u64>(GetGprI64(d.rt) >> (GetGprU32(d.rs) & 0x3Fu))); return true;
         case mips::Opcode::Dsll:   SetGprU64(d.rd, GetGprU64(d.rt) << d.sa); return true;
         case mips::Opcode::Dsrl:   SetGprU64(d.rd, GetGprU64(d.rt) >> d.sa); return true;
         case mips::Opcode::Dsra:   SetGprU64(d.rd, static_cast<u64>(GetGprI64(d.rt) >> d.sa)); return true;
         case mips::Opcode::Dsll32: SetGprU64(d.rd, GetGprU64(d.rt) << (d.sa + 32)); return true;
         case mips::Opcode::Dsrl32: SetGprU64(d.rd, GetGprU64(d.rt) >> (d.sa + 32)); return true;
         case mips::Opcode::Dsra32: SetGprU64(d.rd, static_cast<u64>(GetGprI64(d.rt) >> (d.sa + 32))); return true;
-        case mips::Opcode::Mult: {
-            const i64 prod = static_cast<i64>(GetGprI32(d.rs)) * static_cast<i64>(GetGprI32(d.rt));
-            lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(prod & 0xFFFFFFFFLL)));
-            hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>((prod >> 32) & 0xFFFFFFFFLL)));
-            return true;
-        }
-        case mips::Opcode::Multu: {
-            const u64 prod = static_cast<u64>(GetGprU32(d.rs)) * static_cast<u64>(GetGprU32(d.rt));
-            lo_ = static_cast<u32>(prod & 0xFFFFFFFFull);
-            hi_ = static_cast<u32>((prod >> 32) & 0xFFFFFFFFull);
-            return true;
-        }
-        case mips::Opcode::Div: {
-            const i32 denom = GetGprI32(d.rt);
-            if (denom != 0) {
-                lo_ = static_cast<u64>(static_cast<i64>(GetGprI32(d.rs) / denom));
-                hi_ = static_cast<u64>(static_cast<i64>(GetGprI32(d.rs) % denom));
-            }
-            return true;
-        }
-        case mips::Opcode::Divu: {
-            const u32 denom = GetGprU32(d.rt);
-            if (denom != 0) {
-                lo_ = GetGprU32(d.rs) / denom;
-                hi_ = GetGprU32(d.rs) % denom;
-            }
-            return true;
-        }
-        case mips::Opcode::Mfhi:  SetGprU32(d.rd, static_cast<u32>(hi_)); return true;
-        case mips::Opcode::Mflo:  SetGprU32(d.rd, static_cast<u32>(lo_)); return true;
-        case mips::Opcode::Mthi:  hi_ = GetGprU64(d.rs); return true;
-        case mips::Opcode::Mtlo:  lo_ = GetGprU64(d.rs); return true;
+        case mips::Opcode::Mult:   ExecMult(d.rs, d.rt); return true;
+        case mips::Opcode::Multu:  ExecMultu(d.rs, d.rt); return true;
+        case mips::Opcode::Div:    ExecDiv(d.rs, d.rt); return true;
+        case mips::Opcode::Divu:   ExecDivu(d.rs, d.rt); return true;
+        case mips::Opcode::Mult1:  ExecMult1(d.rs, d.rt); return true;
+        case mips::Opcode::Multu1: ExecMultu1(d.rs, d.rt); return true;
+        case mips::Opcode::Div1:   ExecDiv1(d.rs, d.rt); return true;
+        case mips::Opcode::Divu1:  ExecDivu1(d.rs, d.rt); return true;
+        case mips::Opcode::Mfhi:   SetGprU64(d.rd, hi_); return true;
+        case mips::Opcode::Mflo:   SetGprU64(d.rd, lo_); return true;
+        case mips::Opcode::Mthi:   hi_ = GetGprU64(d.rs); return true;
+        case mips::Opcode::Mtlo:   lo_ = GetGprU64(d.rs); return true;
+        case mips::Opcode::Mfhi1:  SetGprU64(d.rd, hi1_); return true;
+        case mips::Opcode::Mflo1:  SetGprU64(d.rd, lo1_); return true;
+        case mips::Opcode::Mthi1:  hi1_ = GetGprU64(d.rs); return true;
+        case mips::Opcode::Mtlo1:  lo1_ = GetGprU64(d.rs); return true;
         case mips::Opcode::Addi:
-        case mips::Opcode::Addiu: SetGprU32(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
-        case mips::Opcode::Slti:  SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
-        case mips::Opcode::Sltiu: SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
-        case mips::Opcode::Andi:  SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;
-        case mips::Opcode::Ori:   SetGprU64(d.rt, GetGprU64(d.rs) | d.uimm); return true;
-        case mips::Opcode::Xori:  SetGprU64(d.rt, GetGprU64(d.rs) ^ d.uimm); return true;
-        case mips::Opcode::Lui:   SetGprU32(d.rt, static_cast<u32>(d.uimm) << 16); return true;
-        case mips::Opcode::Lb:    SetGprU32(d.rt, static_cast<u32>(static_cast<i32>(static_cast<i8>(Read8(GetGprU32(d.rs) + static_cast<u32>(d.imm)))))); return true;
-        case mips::Opcode::Lbu:   SetGprU32(d.rt, Read8(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
-        case mips::Opcode::Lh:    SetGprU32(d.rt, static_cast<u32>(static_cast<i32>(static_cast<i16>(Read16(GetGprU32(d.rs) + static_cast<u32>(d.imm)))))); return true;
-        case mips::Opcode::Lhu:   SetGprU32(d.rt, Read16(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
-        case mips::Opcode::Lw:    SetGprU32(d.rt, Read32(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
-        case mips::Opcode::Ld:    SetGprU64(d.rt, Read64(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
-        case mips::Opcode::Lq:    SetGpr128(d.rt, Read128(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
-        case mips::Opcode::Sb:    Write8(GetGprU32(d.rs) + static_cast<u32>(d.imm), static_cast<u8>(GetGprU32(d.rt))); return true;
-        case mips::Opcode::Sh:    Write16(GetGprU32(d.rs) + static_cast<u32>(d.imm), static_cast<u16>(GetGprU32(d.rt))); return true;
-        case mips::Opcode::Sw:    Write32(GetGprU32(d.rs) + static_cast<u32>(d.imm), GetGprU32(d.rt)); return true;
-        case mips::Opcode::Sd:    Write64(GetGprU32(d.rs) + static_cast<u32>(d.imm), GetGprU64(d.rt)); return true;
-        case mips::Opcode::Sq:    Write128(GetGprU32(d.rs) + static_cast<u32>(d.imm), GetGpr128(d.rt)); return true;
-        case mips::Opcode::Mtc1: {
-            u32 bits = GetGprU32(d.rt);
+        case mips::Opcode::Addiu:  SetGprU32(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Slti:   SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
+        case mips::Opcode::Sltiu:  SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
+        case mips::Opcode::Andi:   SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;
+        case mips::Opcode::Ori:    SetGprU64(d.rt, GetGprU64(d.rs) | d.uimm); return true;
+        case mips::Opcode::Xori:   SetGprU64(d.rt, GetGprU64(d.rs) ^ d.uimm); return true;
+        case mips::Opcode::Lui:    SetGprU32(d.rt, static_cast<u32>(d.uimm) << 16); return true;
+        case mips::Opcode::Lb:     SetGprU32(d.rt, static_cast<u32>(static_cast<i32>(static_cast<i8>(Read8(GetGprU32(d.rs) + static_cast<u32>(d.imm)))))); return true;
+        case mips::Opcode::Lbu:    SetGprU32(d.rt, Read8(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
+        case mips::Opcode::Lh:     SetGprU32(d.rt, static_cast<u32>(static_cast<i32>(static_cast<i16>(Read16(GetGprU32(d.rs) + static_cast<u32>(d.imm)))))); return true;
+        case mips::Opcode::Lhu:    SetGprU32(d.rt, Read16(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
+        case mips::Opcode::Lw:     SetGprU32(d.rt, Read32(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
+        case mips::Opcode::Lwu:    SetGprU64(d.rt, static_cast<u64>(Read32(GetGprU32(d.rs) + static_cast<u32>(d.imm)))); return true;
+        case mips::Opcode::Ld:     SetGprU64(d.rt, Read64(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
+        case mips::Opcode::Lq:     SetGpr128(d.rt, Read128(GetGprU32(d.rs) + static_cast<u32>(d.imm))); return true;
+        case mips::Opcode::Sb:     Write8(GetGprU32(d.rs) + static_cast<u32>(d.imm), static_cast<u8>(GetGprU32(d.rt))); return true;
+        case mips::Opcode::Sh:     Write16(GetGprU32(d.rs) + static_cast<u32>(d.imm), static_cast<u16>(GetGprU32(d.rt))); return true;
+        case mips::Opcode::Sw:     Write32(GetGprU32(d.rs) + static_cast<u32>(d.imm), GetGprU32(d.rt)); return true;
+        case mips::Opcode::Sd:     Write64(GetGprU32(d.rs) + static_cast<u32>(d.imm), GetGprU64(d.rt)); return true;
+        case mips::Opcode::Sq:     Write128(GetGprU32(d.rs) + static_cast<u32>(d.imm), GetGpr128(d.rt)); return true;
+        case mips::Opcode::Lwl: {
+            const GuestAddress addr = GetGprU32(d.rs) + static_cast<u32>(d.imm);
+            const u32 shift = addr & 3u;
+            const u32 mem = Read32(addr & ~3u);
+            const u32 cur = GetGprU32(d.rt);
+            const u32 mask = 0x00FFFFFFu >> (shift * 8u);
+            SetGprU32(d.rt, (cur & mask) | (mem << ((3u - shift) * 8u)));
+            return true;
+        }
+        case mips::Opcode::Lwr: {
+            const GuestAddress addr = GetGprU32(d.rs) + static_cast<u32>(d.imm);
+            const u32 shift = addr & 3u;
+            const u32 mem = Read32(addr & ~3u);
+            const u32 cur = GetGprU32(d.rt);
+            const u32 mask = (shift == 0) ? 0u : (0xFFFFFF00u << ((3u - shift) * 8u));
+            SetGprU32(d.rt, (cur & mask) | (mem >> (shift * 8u)));
+            return true;
+        }
+        case mips::Opcode::Swl: {
+            const GuestAddress addr = GetGprU32(d.rs) + static_cast<u32>(d.imm);
+            const u32 shift = addr & 3u;
+            const GuestAddress aligned = addr & ~3u;
+            const u32 mem = Read32(aligned);
+            const u32 reg = GetGprU32(d.rt);
+            const u32 mask = (shift == 3u) ? 0u : (0xFFFFFF00u << (shift * 8u));
+            Write32(aligned, (mem & mask) | (reg >> ((3u - shift) * 8u)));
+            return true;
+        }
+        case mips::Opcode::Swr: {
+            const GuestAddress addr = GetGprU32(d.rs) + static_cast<u32>(d.imm);
+            const u32 shift = addr & 3u;
+            const GuestAddress aligned = addr & ~3u;
+            const u32 mem = Read32(aligned);
+            const u32 reg = GetGprU32(d.rt);
+            const u32 mask = 0x00FFFFFFu >> ((3u - shift) * 8u);
+            Write32(aligned, (mem & mask) | (reg << (shift * 8u)));
+            return true;
+        }
+        case mips::Opcode::Lwc1: {
+            const u32 bits = Read32(GetGprU32(d.rs) + static_cast<u32>(d.imm));
             float f = 0.0f;
             std::memcpy(&f, &bits, 4);
-            SetFpr(d.fs, f);
+            SetFpr(d.ft, f);
             return true;
         }
-        case mips::Opcode::Mfc1: {
-            float f = GetFpr(d.fs);
+        case mips::Opcode::Swc1: {
+            const float f = GetFpr(d.ft);
             u32 bits = 0;
             std::memcpy(&bits, &f, 4);
-            SetGprU32(d.rt, bits);
+            Write32(GetGprU32(d.rs) + static_cast<u32>(d.imm), bits);
             return true;
         }
-        case mips::Opcode::Ctc1:  SetCop1Ctrl(d.fs, GetGprU32(d.rt)); return true;
-        case mips::Opcode::Cfc1:  SetGprU32(d.rt, GetCop1Ctrl(d.fs)); return true;
-        case mips::Opcode::AddS:  SetFpr(d.fd, GetFpr(d.fs) + GetFpr(d.ft)); return true;
-        case mips::Opcode::SubS:  SetFpr(d.fd, GetFpr(d.fs) - GetFpr(d.ft)); return true;
-        case mips::Opcode::MulS:  SetFpr(d.fd, GetFpr(d.fs) * GetFpr(d.ft)); return true;
-        case mips::Opcode::DivS:  if (GetFpr(d.ft) != 0.0f) SetFpr(d.fd, GetFpr(d.fs) / GetFpr(d.ft)); return true;
-        case mips::Opcode::MovS:  SetFpr(d.fd, GetFpr(d.fs)); return true;
-        case mips::Opcode::Paddw: ExecMmiPaddw(d.rd, d.rs, d.rt); return true;
-        case mips::Opcode::Padduw: ExecMmiPadduw(d.rd, d.rs, d.rt); return true;
-        case mips::Opcode::Psubw: ExecMmiPsubw(d.rd, d.rs, d.rt); return true;
-        case mips::Opcode::Pand:  ExecMmiPand(d.rd, d.rs, d.rt); return true;
-        case mips::Opcode::Por:   ExecMmiPor(d.rd, d.rs, d.rt); return true;
-        case mips::Opcode::Pxor:  ExecMmiPxor(d.rd, d.rs, d.rt); return true;
-        case mips::Opcode::Pnor:  ExecMmiPnor(d.rd, d.rs, d.rt); return true;
+        // Branches & Jumps (record branch_pending_ for delay slot)
+        case mips::Opcode::J:       schedule_branch(true, d.target, false); return true;
+        case mips::Opcode::Jal:     SetGprU32(31, pc + 8); schedule_branch(true, d.target, false); return true;
+        case mips::Opcode::Jr:      schedule_branch(true, GetGprU32(d.rs), false); return true;
+        case mips::Opcode::Jalr: {
+            const GuestAddress tgt = GetGprU32(d.rs);
+            SetGprU32(d.rd, pc + 8);
+            schedule_branch(true, tgt, false);
+            return true;
+        }
+        case mips::Opcode::Beq:     schedule_branch(GetGprU64(d.rs) == GetGprU64(d.rt), d.target, false); return true;
+        case mips::Opcode::Bne:     schedule_branch(GetGprU64(d.rs) != GetGprU64(d.rt), d.target, false); return true;
+        case mips::Opcode::Blez:    schedule_branch(GetGprI64(d.rs) <= 0, d.target, false); return true;
+        case mips::Opcode::Bgtz:    schedule_branch(GetGprI64(d.rs) > 0, d.target, false); return true;
+        case mips::Opcode::Bltz:    schedule_branch(GetGprI64(d.rs) < 0, d.target, false); return true;
+        case mips::Opcode::Bgez:    schedule_branch(GetGprI64(d.rs) >= 0, d.target, false); return true;
+        case mips::Opcode::Bltzal: {
+            const bool take = GetGprI64(d.rs) < 0;
+            SetGprU32(31, pc + 8);
+            schedule_branch(take, d.target, false);
+            return true;
+        }
+        case mips::Opcode::Bgezal: {
+            const bool take = GetGprI64(d.rs) >= 0;
+            SetGprU32(31, pc + 8);
+            schedule_branch(take, d.target, false);
+            return true;
+        }
+        case mips::Opcode::Beql:    schedule_branch(GetGprU64(d.rs) == GetGprU64(d.rt), d.target, true); return true;
+        case mips::Opcode::Bnel:    schedule_branch(GetGprU64(d.rs) != GetGprU64(d.rt), d.target, true); return true;
+        case mips::Opcode::Blezl:   schedule_branch(GetGprI64(d.rs) <= 0, d.target, true); return true;
+        case mips::Opcode::Bgtzl:   schedule_branch(GetGprI64(d.rs) > 0, d.target, true); return true;
+        case mips::Opcode::Bltzl:   schedule_branch(GetGprI64(d.rs) < 0, d.target, true); return true;
+        case mips::Opcode::Bgezl:   schedule_branch(GetGprI64(d.rs) >= 0, d.target, true); return true;
+        case mips::Opcode::Bltzall: {
+            const bool take = GetGprI64(d.rs) < 0;
+            SetGprU32(31, pc + 8);
+            schedule_branch(take, d.target, true);
+            return true;
+        }
+        case mips::Opcode::Bgezall: {
+            const bool take = GetGprI64(d.rs) >= 0;
+            SetGprU32(31, pc + 8);
+            schedule_branch(take, d.target, true);
+            return true;
+        }
+        case mips::Opcode::Bc1f:    schedule_branch(!fpu_cond_, d.target, false); return true;
+        case mips::Opcode::Bc1t:    schedule_branch(fpu_cond_, d.target, false); return true;
+        case mips::Opcode::Bc1fl:   schedule_branch(!fpu_cond_, d.target, true); return true;
+        case mips::Opcode::Bc1tl:   schedule_branch(fpu_cond_, d.target, true); return true;
+        // COP0
+        case mips::Opcode::Mfc0:    SetGprU32(d.rt, GetCop0(d.rd)); return true;
+        case mips::Opcode::Mtc0:    SetCop0(d.rd, GetGprU32(d.rt)); return true;
+        case mips::Opcode::Eret:
+            branch_pending_ = false;
+            in_delay_slot_ = false;
+            pc_ = cop0_[kCop0Epc];
+            return true;
+        // COP1
+        case mips::Opcode::Mtc1:    ExecMtc1(d.rt, d.fs); return true;
+        case mips::Opcode::Mfc1:    ExecMfc1(d.rt, d.fs); return true;
+        case mips::Opcode::Ctc1:    SetCop1Ctrl(d.fs, GetGprU32(d.rt)); return true;
+        case mips::Opcode::Cfc1:    SetGprU32(d.rt, GetCop1Ctrl(d.fs)); return true;
+        case mips::Opcode::AddS:    SetFpr(d.fd, GetFpr(d.fs) + GetFpr(d.ft)); return true;
+        case mips::Opcode::SubS:    SetFpr(d.fd, GetFpr(d.fs) - GetFpr(d.ft)); return true;
+        case mips::Opcode::MulS:    SetFpr(d.fd, GetFpr(d.fs) * GetFpr(d.ft)); return true;
+        case mips::Opcode::DivS:    if (GetFpr(d.ft) != 0.0f) SetFpr(d.fd, GetFpr(d.fs) / GetFpr(d.ft)); return true;
+        case mips::Opcode::SqrtS:   SetFpr(d.fd, std::sqrt(GetFpr(d.ft))); return true;
+        case mips::Opcode::AbsS:    SetFpr(d.fd, std::fabs(GetFpr(d.fs))); return true;
+        case mips::Opcode::NegS:    SetFpr(d.fd, -GetFpr(d.fs)); return true;
+        case mips::Opcode::MovS:    SetFpr(d.fd, GetFpr(d.fs)); return true;
+        case mips::Opcode::AddaS:   fpu_acc_ = GetFpr(d.fs) + GetFpr(d.ft); return true;
+        case mips::Opcode::CvtSW: {
+            i32 iv = 0;
+            const float f = GetFpr(d.fs);
+            std::memcpy(&iv, &f, 4);
+            SetFpr(d.fd, static_cast<float>(iv));
+            return true;
+        }
+        case mips::Opcode::CvtWS: {
+            const i32 iv = static_cast<i32>(GetFpr(d.fs));
+            float f = 0.0f;
+            std::memcpy(&f, &iv, 4);
+            SetFpr(d.fd, f);
+            return true;
+        }
+        case mips::Opcode::CEqS:    SetFpuCond(GetFpr(d.fs) == GetFpr(d.ft)); return true;
+        case mips::Opcode::CLtS:    SetFpuCond(GetFpr(d.fs) < GetFpr(d.ft)); return true;
+        case mips::Opcode::CLeS:    SetFpuCond(GetFpr(d.fs) <= GetFpr(d.ft)); return true;
+        // MMI
+        case mips::Opcode::Paddb:   ExecMmiPaddb(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Paddh:   ExecMmiPaddh(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Paddw:   ExecMmiPaddw(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Padduw:  ExecMmiPadduw(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Psubb:   ExecMmiPsubb(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Psubh:   ExecMmiPsubh(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Psubw:   ExecMmiPsubw(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Psubuw:  ExecMmiPsubuw(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pmaxw:   ExecMmiPmaxw(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pminw:   ExecMmiPminw(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pand:    ExecMmiPand(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Por:     ExecMmiPor(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pxor:    ExecMmiPxor(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pnor:    ExecMmiPnor(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pcpyld:  ExecMmiPcpyld(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pcpyud:  ExecMmiPcpyud(d.rd, d.rs, d.rt); return true;
         case mips::Opcode::Syscall: HandleSyscall(pc); return true;
+        case mips::Opcode::Break:   HandleBreak(pc); return true;
         default:
             HandleUnsupported(pc, raw);
             return false;
     }
+}
+
+std::size_t EeRuntime::RunInterpreter(
+    GuestAddress start_pc,
+    std::size_t max_steps,
+    GuestAddress sentinel_ra) {
+    ClearBranchState();
+    pc_ = start_pc;
+    std::size_t steps = 0;
+
+    while (steps < max_steps) {
+        if (pc_ == sentinel_ra) {
+            break;
+        }
+        const GuestAddress cur_pc = pc_;
+        const u32 raw = Read32(cur_pc);
+        const bool pending_before = branch_pending_;
+        const GuestAddress target_before = branch_target_;
+
+        if (!StepInterpreter(cur_pc, raw)) {
+            break;
+        }
+        ++steps;
+
+        if (pending_before) {
+            // We just finished executing the delay slot instruction.
+            branch_pending_ = false;
+            in_delay_slot_ = false;
+            pc_ = target_before;
+            continue;
+        }
+
+        if (nullify_delay_slot_) {
+            // Branch-likely was NOT taken; skip its delay slot.
+            nullify_delay_slot_ = false;
+            pc_ = cur_pc + 8;
+            continue;
+        }
+
+        // ERET sets pc_ directly without branch_pending_
+        if (raw == 0x42000018u) {
+            continue;
+        }
+
+        pc_ = cur_pc + 4;
+    }
+
+    return steps;
 }
 
 }  // namespace ps2sdk::ee

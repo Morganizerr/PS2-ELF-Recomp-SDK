@@ -23,7 +23,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.5.0).
+ * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.5.1).
  * PS5-inspired obsidian-navy glass theme with adaptive dual-pane Overview
  * on wide screens (Samsung DeX / landscape), launcher logo, zero-copy ISO9660
  * streaming, and full untruncated C++20 export.
@@ -307,7 +307,7 @@ class MainActivity : AppCompatActivity() {
         // ── Single-Pane Console (Tabs 1–4) ───────────────────────────────────
         val single = buildGlassPane(
             initialTitle = "Console Output",
-            badge = "v0.5.0"
+            badge = "v0.5.1"
         )
         singlePaneCard = single.view
         singlePaneTitle = single.title
@@ -320,7 +320,7 @@ class MainActivity : AppCompatActivity() {
 
         // Subtle Footer
         root.addView(TextView(this).apply {
-            text = "PS2 ELF Recomp SDK v0.5.0  •  Zero-Copy ISO9660 Streaming  •  Full Untruncated C++20 Export"
+            text = "PS2 ELF Recomp SDK v0.5.1  •  Zero-Copy ISO9660 Streaming  •  Full Untruncated C++20 Export"
             setTextColor(Color.parseColor("#64748B"))
             textSize = 10.5f
             setPadding(dp(4), dp(8), 0, 0)

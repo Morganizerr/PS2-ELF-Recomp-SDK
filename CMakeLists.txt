@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(PS2ELFRecompSDK
-    VERSION 0.2.0
+    VERSION 0.5.1
     DESCRIPTION "Open-source PlayStation 2 static recompilation SDK targeting Android ARM64"
     LANGUAGES CXX
 )
@@ -10,8 +10,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(PS2SDK_BUILD_CLI "Build the ps2sdk developer CLI" ON)
-option(PS2SDK_BUILD_TESTS "Build GoogleTest unit tests" ON)
+option(PS2SDK_BUILD_CLI "Build the ps2sdk / ps2recomp developer CLI" ON)
+option(PS2SDK_BUILD_TESTS "Build GoogleTest unit and differential tests" ON)
 option(PS2SDK_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 
 add_library(ps2sdk_warnings INTERFACE)
@@ -36,13 +36,13 @@ target_include_directories(ps2sdk_common PUBLIC
 )
 target_link_libraries(ps2sdk_common PUBLIC ps2sdk_warnings)
 
-# Compiler modules (M1-M3)
+# Compiler modules
 add_subdirectory(compiler/elf)
 add_subdirectory(compiler/mips)
 add_subdirectory(compiler/analysis)
 add_subdirectory(compiler/recompiler)
 
-# Runtime modules (M4-M7)
+# Runtime modules
 add_subdirectory(runtime/ee)
 
 add_library(ps2sdk_vu STATIC

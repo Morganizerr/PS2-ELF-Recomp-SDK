@@ -30,6 +30,7 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
     d.raw = raw;
 
     const u8 op = static_cast<u8>((raw >> 26) & 0x3F);
+    d.primary_opcode = op;
     d.rs = static_cast<u8>((raw >> 21) & 0x1F);
     d.rt = static_cast<u8>((raw >> 16) & 0x1F);
     d.rd = static_cast<u8>((raw >> 11) & 0x1F);
@@ -42,13 +43,15 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
     if (raw == 0x00000000u) {
         d.opcode = Opcode::Nop;
         d.format = InstructionFormat::RType;
+        d.category = InstructionCategory::Special;
         d.is_supported = true;
         return d;
     }
 
-    // SPECIAL (R-Type)
+    // SPECIAL (R-Type, op=0x00)
     if (op == 0x00) {
         d.format = InstructionFormat::RType;
+        d.category = InstructionCategory::Special;
         d.is_supported = true;
         switch (funct) {
             case 0x00: d.opcode = Opcode::Sll; break;
@@ -80,6 +83,9 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
             case 0x11: d.opcode = Opcode::Mthi; break;
             case 0x12: d.opcode = Opcode::Mflo; break;
             case 0x13: d.opcode = Opcode::Mtlo; break;
+            case 0x14: d.opcode = Opcode::Dsllv; break;
+            case 0x16: d.opcode = Opcode::Dsrlv; break;
+            case 0x17: d.opcode = Opcode::Dsrav; break;
             case 0x18: d.opcode = Opcode::Mult; break;
             case 0x19: d.opcode = Opcode::Multu; break;
             case 0x1A: d.opcode = Opcode::Div; break;
@@ -113,9 +119,10 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         return d;
     }
 
-    // REGIMM branches
+    // REGIMM branches (op=0x01)
     if (op == 0x01) {
         d.format = InstructionFormat::IType;
+        d.category = InstructionCategory::Regimm;
         d.target = BranchTarget(pc, d.imm);
         d.is_branch = true;
         d.has_delay_slot = true;
@@ -123,6 +130,12 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         switch (d.rt) {
             case 0x00: d.opcode = Opcode::Bltz; break;
             case 0x01: d.opcode = Opcode::Bgez; break;
+            case 0x02: d.opcode = Opcode::Bltzl; d.is_branch_likely = true; break;
+            case 0x03: d.opcode = Opcode::Bgezl; d.is_branch_likely = true; break;
+            case 0x10: d.opcode = Opcode::Bltzal; d.is_call = true; break;
+            case 0x11: d.opcode = Opcode::Bgezal; d.is_call = true; break;
+            case 0x12: d.opcode = Opcode::Bltzall; d.is_branch_likely = true; d.is_call = true; break;
+            case 0x13: d.opcode = Opcode::Bgezall; d.is_branch_likely = true; d.is_call = true; break;
             default:
                 d.opcode = Opcode::Invalid;
                 d.is_supported = false;
@@ -134,9 +147,10 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         return d;
     }
 
-    // J / JAL
+    // J / JAL (op=0x02, 0x03)
     if (op == 0x02 || op == 0x03) {
         d.format = InstructionFormat::JType;
+        d.category = InstructionCategory::JType;
         d.opcode = (op == 0x02) ? Opcode::J : Opcode::Jal;
         d.target = JumpTarget(pc, raw);
         d.is_branch = true;
@@ -147,9 +161,10 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         return d;
     }
 
-    // COP0
+    // COP0 (op=0x10)
     if (op == 0x10) {
         d.format = InstructionFormat::Cop0;
+        d.category = InstructionCategory::Cop0;
         if (d.rs == 0x00) {
             d.opcode = Opcode::Mfc0;
             d.is_supported = true;
@@ -168,14 +183,15 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
             d.opcode = Opcode::Di;
             d.is_supported = true;
         } else {
-            d.note = "Unsupported COP0 encoding";
+            d.note = "Unsupported COP0 rs=" + std::to_string(d.rs) + " funct=" + std::to_string(funct);
         }
         return d;
     }
 
-    // COP1 (FPU)
+    // COP1 (FPU, op=0x11)
     if (op == 0x11) {
         d.format = InstructionFormat::Cop1;
+        d.category = InstructionCategory::Cop1;
         d.ft = d.rt;
         d.fs = d.rd;
         d.fd = d.sa;
@@ -191,6 +207,17 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         } else if (d.rs == 0x06) {
             d.opcode = Opcode::Ctc1;
             d.is_supported = true;
+        } else if (d.rs == 0x08) {  // BC1 conditional branches
+            d.target = BranchTarget(pc, d.imm);
+            d.is_branch = true;
+            d.has_delay_slot = true;
+            d.is_supported = true;
+            switch (d.rt & 0x03u) {
+                case 0x00: d.opcode = Opcode::Bc1f; break;
+                case 0x01: d.opcode = Opcode::Bc1t; break;
+                case 0x02: d.opcode = Opcode::Bc1fl; d.is_branch_likely = true; break;
+                case 0x03: d.opcode = Opcode::Bc1tl; d.is_branch_likely = true; break;
+            }
         } else if (d.rs == 0x10) {  // Single-precision
             d.is_supported = true;
             switch (funct) {
@@ -198,15 +225,57 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
                 case 0x01: d.opcode = Opcode::SubS; break;
                 case 0x02: d.opcode = Opcode::MulS; break;
                 case 0x03: d.opcode = Opcode::DivS; break;
+                case 0x04: d.opcode = Opcode::SqrtS; break;
+                case 0x05: d.opcode = Opcode::AbsS; break;
                 case 0x06: d.opcode = Opcode::MovS; break;
+                case 0x07: d.opcode = Opcode::NegS; break;
                 case 0x18: d.opcode = Opcode::AddaS; break;
+                case 0x24: d.opcode = Opcode::CvtWS; break;
+                case 0x32: d.opcode = Opcode::CEqS; break;
+                case 0x34: d.opcode = Opcode::CLtS; break;
+                case 0x36: d.opcode = Opcode::CLeS; break;
                 default:
                     d.is_supported = false;
                     d.note = "Unsupported COP1.S funct=" + std::to_string(funct);
                     break;
             }
+        } else if (d.rs == 0x14 && funct == 0x20) {  // CVT.S.W
+            d.opcode = Opcode::CvtSW;
+            d.is_supported = true;
         } else {
-            d.note = "Unsupported COP1 rs=" + std::to_string(d.rs);
+            d.note = "Unsupported COP1 rs=" + std::to_string(d.rs) + " funct=" + std::to_string(funct);
+        }
+        return d;
+    }
+
+    // COP2 / VU0 macro mode (op=0x12)
+    if (op == 0x12) {
+        d.format = InstructionFormat::Cop2;
+        d.category = InstructionCategory::Cop2;
+        d.ft = d.rt;
+        d.fs = d.rd;
+        d.fd = d.sa;
+        if (d.rs == 0x01) {
+            d.opcode = Opcode::Qmfc2;
+            d.is_supported = false;
+            d.note = "COP2 QMFC2 not yet executed in EE/VU0 bridge";
+        } else if (d.rs == 0x02) {
+            d.opcode = Opcode::Cfc2;
+            d.is_supported = false;
+            d.note = "COP2 CFC2 not yet executed in EE/VU0 bridge";
+        } else if (d.rs == 0x05) {
+            d.opcode = Opcode::Qmtc2;
+            d.is_supported = false;
+            d.note = "COP2 QMTC2 not yet executed in EE/VU0 bridge";
+        } else if (d.rs == 0x06) {
+            d.opcode = Opcode::Ctc2;
+            d.is_supported = false;
+            d.note = "COP2 CTC2 not yet executed in EE/VU0 bridge";
+        } else {
+            d.opcode = Opcode::Cop2Macro;
+            d.is_supported = false;
+            d.note = "COP2/VU0 macro instruction rs=" + std::to_string(d.rs) +
+                     " funct=" + std::to_string(funct) + " not yet translated";
         }
         return d;
     }
@@ -214,20 +283,37 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
     // R5900 MMI (opcode 0x1C)
     if (op == 0x1C) {
         d.format = InstructionFormat::Mmi;
+        d.category = InstructionCategory::Mmi;
+        if (funct == 0x10) { d.opcode = Opcode::Mfhi1; d.is_supported = true; return d; }
+        if (funct == 0x11) { d.opcode = Opcode::Mthi1; d.is_supported = true; return d; }
+        if (funct == 0x12) { d.opcode = Opcode::Mflo1; d.is_supported = true; return d; }
+        if (funct == 0x13) { d.opcode = Opcode::Mtlo1; d.is_supported = true; return d; }
+        if (funct == 0x18) { d.opcode = Opcode::Mult1; d.is_supported = true; return d; }
+        if (funct == 0x19) { d.opcode = Opcode::Multu1; d.is_supported = true; return d; }
+        if (funct == 0x1A) { d.opcode = Opcode::Div1; d.is_supported = true; return d; }
+        if (funct == 0x1B) { d.opcode = Opcode::Divu1; d.is_supported = true; return d; }
+
         if (funct == 0x08) {  // MMI0
             d.is_supported = true;
             switch (d.sa) {
                 case 0x00: d.opcode = Opcode::Paddw; break;
                 case 0x01: d.opcode = Opcode::Psubw; break;
+                case 0x03: d.opcode = Opcode::Pmaxw; break;
+                case 0x04: d.opcode = Opcode::Paddh; break;
+                case 0x05: d.opcode = Opcode::Psubh; break;
+                case 0x08: d.opcode = Opcode::Paddb; break;
+                case 0x09: d.opcode = Opcode::Psubb; break;
                 default:
                     d.is_supported = false;
                     d.note = "Unsupported MMI0 sa=" + std::to_string(d.sa);
                     break;
             }
-        } else if (funct == 0x28) {  // MMI1 (verified via crt0 0x70000c28..0x7000fc28 = PADDUW)
+        } else if (funct == 0x28) {  // MMI1
             d.is_supported = true;
             switch (d.sa) {
+                case 0x03: d.opcode = Opcode::Pminw; break;
                 case 0x10: d.opcode = Opcode::Padduw; break;
+                case 0x11: d.opcode = Opcode::Psubuw; break;
                 default:
                     d.is_supported = false;
                     d.note = "Unsupported MMI1 sa=" + std::to_string(d.sa);
@@ -261,8 +347,9 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         return d;
     }
 
-    // I-Type
+    // I-Type & load/store
     d.format = InstructionFormat::IType;
+    d.category = InstructionCategory::IType;
     d.is_supported = true;
     switch (op) {
         case 0x04: d.opcode = Opcode::Beq;   d.target = BranchTarget(pc, d.imm); d.is_branch = true; d.has_delay_slot = true; break;
@@ -285,17 +372,37 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         case 0x1F: d.opcode = Opcode::Sq;    break;
         case 0x20: d.opcode = Opcode::Lb;    break;
         case 0x21: d.opcode = Opcode::Lh;    break;
+        case 0x22: d.opcode = Opcode::Lwl;   break;
         case 0x23: d.opcode = Opcode::Lw;    break;
         case 0x24: d.opcode = Opcode::Lbu;   break;
         case 0x25: d.opcode = Opcode::Lhu;   break;
+        case 0x26: d.opcode = Opcode::Lwr;   break;
+        case 0x27: d.opcode = Opcode::Lwu;   break;
         case 0x28: d.opcode = Opcode::Sb;    break;
         case 0x29: d.opcode = Opcode::Sh;    break;
+        case 0x2A: d.opcode = Opcode::Swl;   break;
         case 0x2B: d.opcode = Opcode::Sw;    break;
+        case 0x2E: d.opcode = Opcode::Swr;   break;
+        case 0x31: d.opcode = Opcode::Lwc1;  d.ft = d.rt; break;
+        case 0x36:
+            d.opcode = Opcode::Lqc2;
+            d.category = InstructionCategory::Cop2;
+            d.is_supported = false;
+            d.note = "LQC2 not yet connected to VU0 VF register file";
+            break;
         case 0x37: d.opcode = Opcode::Ld;    break;
+        case 0x39: d.opcode = Opcode::Swc1;  d.ft = d.rt; break;
+        case 0x3E:
+            d.opcode = Opcode::Sqc2;
+            d.category = InstructionCategory::Cop2;
+            d.is_supported = false;
+            d.note = "SQC2 not yet connected to VU0 VF register file";
+            break;
         case 0x3F: d.opcode = Opcode::Sd;    break;
         default:
             d.opcode = Opcode::Invalid;
             d.format = InstructionFormat::Unknown;
+            d.category = InstructionCategory::Unknown;
             d.is_supported = false;
             d.note = "Unsupported primary opcode=" + std::to_string(op);
             break;
@@ -329,11 +436,19 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Or:      o << "or " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Xor:     o << "xor " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Nor:     o << "nor " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Movz:    o << "movz " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Movn:    o << "movn " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Slt:     o << "slt " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Sltu:    o << "sltu " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Sll:     o << "sll " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
         case Opcode::Srl:     o << "srl " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
         case Opcode::Sra:     o << "sra " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
+        case Opcode::Sllv:    o << "sllv " << rd << ", " << rt << ", " << rs; break;
+        case Opcode::Srlv:    o << "srlv " << rd << ", " << rt << ", " << rs; break;
+        case Opcode::Srav:    o << "srav " << rd << ", " << rt << ", " << rs; break;
+        case Opcode::Dsllv:   o << "dsllv " << rd << ", " << rt << ", " << rs; break;
+        case Opcode::Dsrlv:   o << "dsrlv " << rd << ", " << rt << ", " << rs; break;
+        case Opcode::Dsrav:   o << "dsrav " << rd << ", " << rt << ", " << rs; break;
         case Opcode::Dsll:    o << "dsll " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
         case Opcode::Dsrl:    o << "dsrl " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
         case Opcode::Dsra:    o << "dsra " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
@@ -348,6 +463,14 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Multu:   o << "multu " << rs << ", " << rt; break;
         case Opcode::Div:     o << "div " << rs << ", " << rt; break;
         case Opcode::Divu:    o << "divu " << rs << ", " << rt; break;
+        case Opcode::Mfhi1:   o << "mfhi1 " << rd; break;
+        case Opcode::Mthi1:   o << "mthi1 " << rs; break;
+        case Opcode::Mflo1:   o << "mflo1 " << rd; break;
+        case Opcode::Mtlo1:   o << "mtlo1 " << rs; break;
+        case Opcode::Mult1:   o << "mult1 " << rs << ", " << rt; break;
+        case Opcode::Multu1:  o << "multu1 " << rs << ", " << rt; break;
+        case Opcode::Div1:    o << "div1 " << rs << ", " << rt; break;
+        case Opcode::Divu1:   o << "divu1 " << rs << ", " << rt; break;
         case Opcode::Jr:      o << "jr " << rs; break;
         case Opcode::Jalr:    o << "jalr " << rd << ", " << rs; break;
         case Opcode::Addi:    o << "addi " << rt << ", " << rs << ", " << d.imm; break;
@@ -363,23 +486,42 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Lh:      o << "lh " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Lhu:     o << "lhu " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Lw:      o << "lw " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Lwu:     o << "lwu " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Lwl:     o << "lwl " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Lwr:     o << "lwr " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Ld:      o << "ld " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Lq:      o << "lq " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Sb:      o << "sb " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Sh:      o << "sh " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Sw:      o << "sw " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Swl:     o << "swl " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Swr:     o << "swr " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Sd:      o << "sd " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Sq:      o << "sq " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Lwc1:    o << "lwc1 $f" << int(d.ft) << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Swc1:    o << "swc1 $f" << int(d.ft) << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Lqc2:    o << "lqc2 $vf" << int(d.rt) << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Sqc2:    o << "sqc2 $vf" << int(d.rt) << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Beq:     o << "beq " << rs << ", " << rt << ", " << Hex32(d.target); break;
         case Opcode::Bne:     o << "bne " << rs << ", " << rt << ", " << Hex32(d.target); break;
         case Opcode::Blez:    o << "blez " << rs << ", " << Hex32(d.target); break;
         case Opcode::Bgtz:    o << "bgtz " << rs << ", " << Hex32(d.target); break;
         case Opcode::Bltz:    o << "bltz " << rs << ", " << Hex32(d.target); break;
         case Opcode::Bgez:    o << "bgez " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bltzal:  o << "bltzal " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bgezal:  o << "bgezal " << rs << ", " << Hex32(d.target); break;
         case Opcode::Beql:    o << "beql " << rs << ", " << rt << ", " << Hex32(d.target); break;
         case Opcode::Bnel:    o << "bnel " << rs << ", " << rt << ", " << Hex32(d.target); break;
         case Opcode::Blezl:   o << "blezl " << rs << ", " << Hex32(d.target); break;
         case Opcode::Bgtzl:   o << "bgtzl " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bltzl:   o << "bltzl " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bgezl:   o << "bgezl " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bltzall: o << "bltzall " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bgezall: o << "bgezall " << rs << ", " << Hex32(d.target); break;
+        case Opcode::Bc1f:    o << "bc1f " << Hex32(d.target); break;
+        case Opcode::Bc1t:    o << "bc1t " << Hex32(d.target); break;
+        case Opcode::Bc1fl:   o << "bc1fl " << Hex32(d.target); break;
+        case Opcode::Bc1tl:   o << "bc1tl " << Hex32(d.target); break;
         case Opcode::J:       o << "j " << Hex32(d.target); break;
         case Opcode::Jal:     o << "jal " << Hex32(d.target); break;
         case Opcode::Mfc0:    o << "mfc0 " << rt << ", $" << int(d.rd); break;
@@ -388,21 +530,43 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Mtc1:    o << "mtc1 " << rt << ", $f" << int(d.fs); break;
         case Opcode::Cfc1:    o << "cfc1 " << rt << ", $" << int(d.fs); break;
         case Opcode::Ctc1:    o << "ctc1 " << rt << ", $" << int(d.fs); break;
+        case Opcode::Qmfc2:   o << "qmfc2 " << rt << ", $vf" << int(d.fs); break;
+        case Opcode::Qmtc2:   o << "qmtc2 " << rt << ", $vf" << int(d.fs); break;
+        case Opcode::Cfc2:    o << "cfc2 " << rt << ", $vi" << int(d.fs); break;
+        case Opcode::Ctc2:    o << "ctc2 " << rt << ", $vi" << int(d.fs); break;
+        case Opcode::Paddb:   o << "paddb " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Paddh:   o << "paddh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddw:   o << "paddw " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Padduw:  o << "padduw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psubb:   o << "psubb " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psubh:   o << "psubh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Psubw:   o << "psubw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psubuw:  o << "psubuw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmaxw:   o << "pmaxw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pminw:   o << "pminw " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pand:    o << "pand " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Por:     o << "por " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pxor:    o << "pxor " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pnor:    o << "pnor " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pcpyld:  o << "pcpyld " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pcpyud:  o << "pcpyud " << rd << ", " << rs << ", " << rt; break;
         case Opcode::AddS:    o << "add.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;
         case Opcode::SubS:    o << "sub.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;
         case Opcode::MulS:    o << "mul.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;
         case Opcode::DivS:    o << "div.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;
+        case Opcode::SqrtS:   o << "sqrt.s $f" << int(d.fd) << ", $f" << int(d.ft); break;
+        case Opcode::AbsS:    o << "abs.s $f" << int(d.fd) << ", $f" << int(d.fs); break;
+        case Opcode::NegS:    o << "neg.s $f" << int(d.fd) << ", $f" << int(d.fs); break;
         case Opcode::MovS:    o << "mov.s $f" << int(d.fd) << ", $f" << int(d.fs); break;
         case Opcode::AddaS:   o << "adda.s $f" << int(d.fs) << ", $f" << int(d.ft); break;
+        case Opcode::CvtSW:   o << "cvt.s.w $f" << int(d.fd) << ", $f" << int(d.fs); break;
+        case Opcode::CvtWS:   o << "cvt.w.s $f" << int(d.fd) << ", $f" << int(d.fs); break;
+        case Opcode::CEqS:    o << "c.eq.s $f" << int(d.fs) << ", $f" << int(d.ft); break;
+        case Opcode::CLtS:    o << "c.lt.s $f" << int(d.fs) << ", $f" << int(d.ft); break;
+        case Opcode::CLeS:    o << "c.le.s $f" << int(d.fs) << ", $f" << int(d.ft); break;
         default:
-            o << ".word " << Hex32(d.raw) << " ; " << (d.note.empty() ? "unsupported" : d.note);
+            o << ".word " << Hex32(d.raw) << " ; [" << CategoryToString(d.category) << "] "
+              << (d.note.empty() ? "unsupported" : d.note);
             break;
     }
     return o.str();

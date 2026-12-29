@@ -1,22 +1,9 @@
 # PS2 ELF Recomp SDK
 
-An open-source, clean-room **PlayStation 2 static recompilation SDK** written in **C++20** that analyzes PS2 ELF32 executables, translates supported MIPS R5900 instructions into native **ARM64** C++ code, integrates a reusable PS2 compatibility runtime, and targets **Android APK** projects with a **Vulkan** graphics backend.
+An open-source, clean-room **PlayStation 2 static recompilation SDK** written in **C++20** that analyzes PS2 ELF32 executables, decodes MIPS R5900 instructions, emits native **C++20** code with a reference interpreter fallback, integrates reusable PS2 subsystem modules, and targets **Android ARM64 (`arm64-v8a`)** with **Vulkan**.
 
-> **Current Status: Milestone 1 (Foundation & ELF32 Analyzer)**  
-> This is **not** a finished PS2 emulator or full recompiler yet. See [docs/milestones.md](docs/milestones.md) for verified progress and known limitations.
-
-## Repository
-
-`Morganization/PS2-ELF-Recomp-SDK`
-
-## Technical Configuration
-
-- **Execution Model**: Ahead-of-time static recompilation (no dynamic JIT as primary path)
-- **Host Build**: Linux (Ubuntu), CMake 3.20+, Ninja, C++20
-- **Target Platform**: Android 8.0+ (API 26), `arm64-v8a` (primary test target: Samsung Galaxy S9+ `SM-G965F` / Exynos 9810)
-- **Graphics Backend (M6)**: Vulkan
-- **Android Shell**: Kotlin + JNI + Gradle Wrapper
-- **Testing**: GoogleTest (clean-room synthetic ELF32 fixtures; zero copyrighted game files)
+> **Current Release: v0.5.1**  
+> Suitable for clean-room homebrew testing, R5900 static recompilation research, and Android ARM64 toolchain integration. Commercial PS2 games are **not** yet supported. See [docs/limitations.md](docs/limitations.md) and [docs/audit-v0.5.0.md](docs/audit-v0.5.0.md).
 
 ## Build & Test (Linux)
 
@@ -26,31 +13,42 @@ cmake --build --preset linux-release
 ctest --preset linux-release
 ```
 
-### Run CLI
+### CLI Usage (`ps2recomp` / `ps2sdk`)
 
 ```bash
-./build/linux-release/compiler/cli/ps2sdk --help
-./build/linux-release/compiler/cli/ps2sdk inspect path/to/homebrew.elf
-./build/linux-release/compiler/cli/ps2sdk analyze path/to/homebrew.elf --json
-./build/linux-release/compiler/cli/ps2sdk validate path/to/homebrew.elf
-./build/linux-release/compiler/cli/ps2sdk init --id SLUS-00000 --region USA --out ./my_game_profile.json
+./build/linux-release/compiler/cli/ps2recomp --version
+./build/linux-release/compiler/cli/ps2recomp init --id HOMEBREW-0001 --region FREE --out game.toml
+./build/linux-release/compiler/cli/ps2recomp inspect path/to/homebrew.elf
+./build/linux-release/compiler/cli/ps2recomp analyze path/to/homebrew.elf --json
+./build/linux-release/compiler/cli/ps2recomp validate path/to/homebrew.elf
+./build/linux-release/compiler/cli/ps2recomp recompile path/to/homebrew.elf --out gen.cpp --report report.json
+./build/linux-release/compiler/cli/ps2recomp benchmark
 ```
 
 ## Build (Android ARM64-v8a)
 
-Requires JDK 17, Android SDK (API 34 / build-tools), and Android NDK (`ANDROID_NDK_HOME`).
+Requires JDK 17, Android SDK (API 34), and Android NDK `26.3.11579264`:
 
 ```bash
 cd android
 gradle :app:assembleDebug
 ```
 
+## Documentation
+
+- [v0.5.0 Audit](docs/audit-v0.5.0.md)
+- [Architecture](docs/architecture.md)
+- [Building](docs/building.md)
+- [ELF Format](docs/elf-format.md)
+- [Recompiler](docs/recompiler.md)
+- [Runtime](docs/runtime.md)
+- [Android Integration](docs/android.md)
+- [Vulkan & GS](docs/vulkan.md)
+- [Compatibility & Status](docs/compatibility.md)
+- [Testing](docs/testing.md)
+- [Limitations](docs/limitations.md)
+- [Changelog](CHANGELOG.md)
+
 ## Legal Notice
 
 This repository contains **no** commercial PlayStation 2 game ISOs, proprietary executables, BIOS dumps, or copyrighted Sony assets. Users must supply their own legally obtained files.
-
-## Documentation
-
-- [Reference Analysis](docs/references.md)
-- [Architecture](docs/architecture.md)
-- [Milestones & Status](docs/milestones.md)

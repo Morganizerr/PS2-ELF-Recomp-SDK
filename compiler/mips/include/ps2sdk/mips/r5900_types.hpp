@@ -14,8 +14,36 @@ enum class InstructionFormat {
     JType,
     Cop0,
     Cop1,
+    Cop2,
     Mmi,
 };
+
+enum class InstructionCategory {
+    Unknown,
+    Special,
+    Regimm,
+    JType,
+    IType,
+    Cop0,
+    Cop1,
+    Cop2,
+    Mmi,
+};
+
+constexpr std::string_view CategoryToString(InstructionCategory cat) noexcept {
+    switch (cat) {
+        case InstructionCategory::Special: return "SPECIAL";
+        case InstructionCategory::Regimm:  return "REGIMM";
+        case InstructionCategory::JType:   return "J_TYPE";
+        case InstructionCategory::IType:   return "I_TYPE";
+        case InstructionCategory::Cop0:    return "COP0";
+        case InstructionCategory::Cop1:    return "COP1";
+        case InstructionCategory::Cop2:    return "COP2";
+        case InstructionCategory::Mmi:     return "MMI";
+        case InstructionCategory::Unknown: return "UNKNOWN";
+    }
+    return "UNKNOWN";
+}
 
 enum class Opcode {
     Invalid,
@@ -24,34 +52,49 @@ enum class Opcode {
     Sll, Srl, Sra, Sllv, Srlv, Srav,
     Jr, Jalr, Movz, Movn, Syscall, Break, Sync,
     Mfhi, Mthi, Mflo, Mtlo,
+    Dsllv, Dsrlv, Dsrav,
     Mult, Multu, Div, Divu,
     Add, Addu, Sub, Subu,
     And, Or, Xor, Nor,
     Slt, Sltu,
     Dadd, Daddu, Dsub, Dsubu, Dsll, Dsrl, Dsra,
     Dsll32, Dsrl32, Dsra32,
-    // I-Type
+    // I-Type & REGIMM branches
     Beq, Bne, Blez, Bgtz, Bltz, Bgez,
-    Beql, Bnel, Blezl, Bgtzl,
+    Bltzal, Bgezal,
+    Beql, Bnel, Blezl, Bgtzl, Bltzl, Bgezl, Bltzall, Bgezall,
     Addi, Addiu, Slti, Sltiu,
     Andi, Ori, Xori, Lui,
-    Lb, Lh, Lw, Lbu, Lhu, Ld, Lq,
-    Sb, Sh, Sw, Sd, Sq,
+    Lb, Lh, Lw, Lbu, Lhu, Lwu, Ld, Lq, Lwl, Lwr,
+    Sb, Sh, Sw, Sd, Sq, Swl, Swr,
+    Lwc1, Swc1, Lqc2, Sqc2,
     // J-Type
     J, Jal,
     // COP0
     Mfc0, Mtc0, Eret, Ei, Di,
     // COP1 (FPU single-precision subset)
-    Mfc1, Mtc1, Cfc1, Ctc1, AddS, SubS, MulS, DivS, MovS, AddaS,
-    // R5900 MMI (128-bit SIMD integer subset)
-    Paddw, Padduw, Psubw, Pand, Por, Pxor, Pnor, Pcpyld, Pcpyud,
+    Mfc1, Mtc1, Cfc1, Ctc1,
+    Bc1f, Bc1t, Bc1fl, Bc1tl,
+    AddS, SubS, MulS, DivS, MovS, AbsS, NegS, SqrtS, AddaS,
+    CvtSW, CvtWS, CEqS, CLtS, CLeS,
+    // COP2 / VU0 macro recognition (decoded with category COP2)
+    Qmfc2, Qmtc2, Cfc2, Ctc2, Cop2Macro,
+    // R5900 MMI (128-bit SIMD integer + pipeline 1 multiply/divide)
+    Mult1, Multu1, Div1, Divu1, Mfhi1, Mthi1, Mflo1, Mtlo1,
+    Paddb, Paddh, Paddw, Padduw,
+    Psubb, Psubh, Psubw, Psubuw,
+    Pmaxw, Pminw,
+    Pand, Por, Pxor, Pnor,
+    Pcpyld, Pcpyud,
 };
 
 struct DecodedInstruction {
     GuestAddress pc = 0;
     u32 raw = 0;
+    u8 primary_opcode = 0;
     Opcode opcode = Opcode::Invalid;
     InstructionFormat format = InstructionFormat::Unknown;
+    InstructionCategory category = InstructionCategory::Unknown;
     u8 rs = 0;
     u8 rt = 0;
     u8 rd = 0;

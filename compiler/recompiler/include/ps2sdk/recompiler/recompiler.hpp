@@ -12,6 +12,8 @@ namespace ps2sdk::recompiler {
 struct UnsupportedInstructionRecord {
     GuestAddress pc = 0;
     u32 raw = 0;
+    u8 primary_opcode = 0;
+    std::string category;
     std::string reason;
 };
 

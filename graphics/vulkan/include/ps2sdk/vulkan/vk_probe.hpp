@@ -14,9 +14,9 @@ inline std::string ProbeVulkanCapabilities() {
     VkApplicationInfo app_info{};
     app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app_info.pApplicationName = "PS2 ELF Recomp SDK";
-    app_info.applicationVersion = VK_MAKE_VERSION(0, 3, 0);
+    app_info.applicationVersion = VK_MAKE_VERSION(0, 5, 1);
     app_info.pEngineName = "PS2Recomp";
-    app_info.engineVersion = VK_MAKE_VERSION(0, 3, 0);
+    app_info.engineVersion = VK_MAKE_VERSION(0, 5, 1);
     app_info.apiVersion = VK_API_VERSION_1_0;
 
     VkInstanceCreateInfo create_info{};
