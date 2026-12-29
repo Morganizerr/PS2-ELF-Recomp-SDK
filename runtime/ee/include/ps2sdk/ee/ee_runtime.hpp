@@ -206,6 +206,7 @@ public:
     void ExecMmiPac(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
     void ExecMmiCmp(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
     void ExecMmiSat(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
+    void ExecMmiUsat(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
     void ExecMmiQfsrv(u8 rd, u8 rs, u8 rt) noexcept;
     void ExecMmiShift(u8 rd, u8 rt, u8 sa, u8 subop) noexcept;
 

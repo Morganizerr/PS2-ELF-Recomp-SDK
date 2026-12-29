@@ -130,7 +130,7 @@ TEST(V065Accuracy, ElfPrefersExecSectionsOverPtLoadAndExcludesRodata) {
     EXPECT_EQ(recomp.Value().confirmed_unsupported, 0u);
     EXPECT_EQ(recomp.Value().excluded_data_regions, 1u);
     EXPECT_EQ(recomp.Value().excluded_data_bytes, 16u);
-    EXPECT_NE(recomp.Value().cpp_source.find("Static Recompiler v0.6.6"), std::string::npos);
+    EXPECT_NE(recomp.Value().cpp_source.find("Static Recompiler v0.6.7"), std::string::npos);
 }
 
 TEST(V065Accuracy, StrippedElfFallsBackToProbableCode) {

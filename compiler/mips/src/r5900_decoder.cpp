@@ -355,7 +355,11 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
                 case 0x10: d.opcode = Opcode::Padduw; break;
                 case 0x11: d.opcode = Opcode::Psubuw; break;
                 case 0x12: d.opcode = Opcode::Pextuw; break;
+                case 0x14: d.opcode = Opcode::Padduh; break;
+                case 0x15: d.opcode = Opcode::Psubuh; break;
                 case 0x16: d.opcode = Opcode::Pextuh; break;
+                case 0x18: d.opcode = Opcode::Paddub; break;
+                case 0x19: d.opcode = Opcode::Psubub; break;
                 case 0x1A: d.opcode = Opcode::Pextub; break;
                 case 0x1B: d.opcode = Opcode::Qfsrv; break;
                 default:
@@ -620,6 +624,10 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Psubsh:  o << "psubsh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddsb:  o << "paddsb " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Psubsb:  o << "psubsb " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Padduh:  o << "padduh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psubuh:  o << "psubuh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Paddub:  o << "paddub " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psubub:  o << "psubub " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pextlw:  o << "pextlw " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pextlh:  o << "pextlh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pextlb:  o << "pextlb " << rd << ", " << rs << ", " << rt; break;

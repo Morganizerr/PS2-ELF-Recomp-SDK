@@ -877,6 +877,10 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Psubsh:  ExecMmiSat(d.rd, d.rs, d.rt, 3); return true;
         case mips::Opcode::Paddsb:  ExecMmiSat(d.rd, d.rs, d.rt, 4); return true;
         case mips::Opcode::Psubsb:  ExecMmiSat(d.rd, d.rs, d.rt, 5); return true;
+        case mips::Opcode::Padduh:  ExecMmiUsat(d.rd, d.rs, d.rt, 0); return true;
+        case mips::Opcode::Psubuh:  ExecMmiUsat(d.rd, d.rs, d.rt, 1); return true;
+        case mips::Opcode::Paddub:  ExecMmiUsat(d.rd, d.rs, d.rt, 2); return true;
+        case mips::Opcode::Psubub:  ExecMmiUsat(d.rd, d.rs, d.rt, 3); return true;
         case mips::Opcode::Pextlw:  ExecMmiExt(d.rd, d.rs, d.rt, 0); return true;
         case mips::Opcode::Pextlh:  ExecMmiExt(d.rd, d.rs, d.rt, 1); return true;
         case mips::Opcode::Pextlb:  ExecMmiExt(d.rd, d.rs, d.rt, 2); return true;
@@ -1288,6 +1292,41 @@ void EeRuntime::ExecMmiShift(u8 rd, u8 rt, u8 sa, u8 subop) noexcept {
             if (subop == 3) ov[i] = bv[i] << sh;
             else if (subop == 4) ov[i] = bv[i] >> sh;
             else ov[i] = static_cast<u32>(static_cast<i32>(bv[i]) >> sh);
+        }
+        std::memcpy(&out, ov, 16);
+    }
+    SetGpr128(rd, out);
+}
+
+void EeRuntime::ExecMmiUsat(u8 rd, u8 rs, u8 rt, u8 subop) noexcept {
+    if (rd == 0) return;
+    const Reg128 a = GetGpr128(rs);
+    const Reg128 b = GetGpr128(rt);
+    Reg128 out{};
+    if (subop == 0 || subop == 1) {  // PADDUH / PSUBUH
+        u16 av[8]{}, bv[8]{}, ov[8]{};
+        std::memcpy(av, &a, 16);
+        std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 8; ++i) {
+            if (subop == 0) {
+                const u32 s = static_cast<u32>(av[i]) + static_cast<u32>(bv[i]);
+                ov[i] = static_cast<u16>(s > 0xFFFFu ? 0xFFFFu : s);
+            } else {
+                ov[i] = static_cast<u16>(av[i] > bv[i] ? (av[i] - bv[i]) : 0u);
+            }
+        }
+        std::memcpy(&out, ov, 16);
+    } else {  // PADDUB / PSUBUB
+        u8 av[16]{}, bv[16]{}, ov[16]{};
+        std::memcpy(av, &a, 16);
+        std::memcpy(bv, &b, 16);
+        for (int i = 0; i < 16; ++i) {
+            if (subop == 2) {
+                const u32 s = static_cast<u32>(av[i]) + static_cast<u32>(bv[i]);
+                ov[i] = static_cast<u8>(s > 0xFFu ? 0xFFu : s);
+            } else {
+                ov[i] = static_cast<u8>(av[i] > bv[i] ? (av[i] - bv[i]) : 0u);
+            }
         }
         std::memcpy(&out, ov, 16);
     }

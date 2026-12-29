@@ -90,6 +90,7 @@ enum class Opcode {
     Pcpyld, Pcpyud,
     Pcgtw, Pcgth, Pcgtb, Pceqw, Pceqh, Pceqb, Pmaxh, Pminh,
     Paddsw, Psubsw, Paddsh, Psubsh, Paddsb, Psubsb,
+    Padduh, Psubuh, Paddub, Psubub,
     Pextlw, Pextlh, Pextlb, Pextuw, Pextuh, Pextub,
     Ppacw, Ppach, Ppacb, Qfsrv,
     Psllh, Psrlh, Psrah, Psllw, Psrlw, Psraw,

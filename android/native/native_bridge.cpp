@@ -205,8 +205,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.6 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.6.6 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.7 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.6.7 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -57,6 +57,12 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.6.7
+
+- **MMI1 unsigned saturating arithmetic:** Added `PADDUH` (`sa=0x14`), `PSUBUH` (`sa=0x15`), `PADDUB` (`sa=0x18`), and `PSUBUB` (`sa=0x19`) across decoder, disassembler, `EeRuntime` (`ExecMmiUsat`), and C++20 code generator. Closes the `6,133+` `MMI1 sa=24` (`PADDUB`) traps observed in retail `extracted_boot2.elf`.
+- **Regression tests:** Added `tests/unit/test_v067_mmi1_usat.cpp` verifying exact real-world encodings and saturation clamping edge cases.
+- Bumped SDK version to `0.6.7` and Android `versionCode` to `15`.
+
 ## v0.6.6
 
 - **COP1.S FPU multiply-accumulate & min/max:** Added `SUBA.S` (`0x19`), `MULA.S` (`0x1A`), `MADD.S` (`0x1C`), `MSUB.S` (`0x1D`), `MADDA.S` (`0x1E`), `MSUBA.S` (`0x1F`), `MAX.S` (`0x28`), and `MIN.S` (`0x29`) in decoder, disassembler, `EeRuntime`, and C++20 code generator.
