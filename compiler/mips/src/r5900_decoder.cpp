@@ -441,6 +441,7 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         case 0x2B: d.opcode = Opcode::Sw;    break;
         case 0x2C: d.opcode = Opcode::Sdl;   break;
         case 0x2D: d.opcode = Opcode::Sdr;   break;
+        case 0x2F: d.opcode = Opcode::Cache; break;
         case 0x2E: d.opcode = Opcode::Swr;   break;
         case 0x31: d.opcode = Opcode::Lwc1;  d.ft = d.rt; break;
         case 0x36:
@@ -478,6 +479,7 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
     switch (d.opcode) {
         case Opcode::Nop:     return "nop";
         case Opcode::Sync:    return "sync";
+        case Opcode::Cache:   return "cache";
         case Opcode::Syscall: return "syscall";
         case Opcode::Break:   return "break";
         case Opcode::Eret:    return "eret";

@@ -614,6 +614,7 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
     switch (d.opcode) {
         case mips::Opcode::Nop:    return true;
         case mips::Opcode::Sync:   return true;
+        case mips::Opcode::Cache:  return true;
         case mips::Opcode::Ei:     SetInterruptsEnabled(true); return true;
         case mips::Opcode::Di:     SetInterruptsEnabled(false); return true;
         case mips::Opcode::Add:

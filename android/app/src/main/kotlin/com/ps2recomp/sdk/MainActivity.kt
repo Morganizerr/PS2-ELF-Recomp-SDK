@@ -22,6 +22,7 @@ import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -90,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.7.2"
+    private var sdkVer: String = "0.7.3"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -218,12 +219,12 @@ class MainActivity : AppCompatActivity() {
             background = flatBox(colorBgEditor, colorBorderStrong, dp(3))
             setPadding(dp(8), dp(2), dp(6), dp(2))
             layoutParams = LinearLayout.LayoutParams(
-                if (isWideLayout()) dp(195) else dp(130),
+                if (isWideLayout()) dp(205) else dp(130),
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(8) }
         }
         searchInput = EditText(this).apply {
-            hint = "Search symbols / raw=..."
+            hint = "Search symbols..."
             setHintTextColor(colorTextDim)
             setTextColor(colorTextPrimary)
             textSize = 10.8f
@@ -728,7 +729,19 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(colorBorder)
             layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
         }
-        val hScroll = HorizontalScrollView(this).apply {
+        val hScroll = object : HorizontalScrollView(this) {
+            override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+                if (event.action == MotionEvent.ACTION_SCROLL) {
+                    val vAxis = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    val hAxis = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                    if (vAxis != 0f && hAxis == 0f) {
+                        // Let the outer vertical ScrollView handle mouse-wheel scrolling.
+                        return false
+                    }
+                }
+                return super.onGenericMotionEvent(event)
+            }
+        }.apply {
             isHorizontalScrollBarEnabled = true
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }

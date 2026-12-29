@@ -57,6 +57,12 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.7.3
+- **Samsung DeX Mouse-Wheel Fix (`MainActivity.kt`)**: overridden `HorizontalScrollView.onGenericMotionEvent` in code editor panes so vertical mouse-wheel scrolling (`AXIS_VSCROLL`) passes cleanly to the outer vertical `ScrollView` instead of drifting code horizontally to the left.
+- **UI Polish**: cleaned up toolbar search hint (`Search symbols...`, `205dp` wide) so placeholder text no longer clips on DeX.
+- **R5900 `CACHE` Instruction (`0x2F`)**: added `Opcode::Cache` decoding, disassembly (`cache`), interpreter step, and C++20 translation (`/* cache (coherent host memory) */`) to resolve reachable cache-control traps seen in real game ELFs.
+- Bumped SDK version to `0.7.3` and Android `versionCode` to `21`.
+
 ## v0.7.2
 - **CFG Reachability Analysis (`compiler/analysis/include/ps2sdk/analysis/reachability.hpp`)**: non-destructive BFS worklist seeded from ELF `entry`, R5900 function prologues (`addiu $sp, $sp, -N`, 16-byte aligned), and direct `JAL` targets; accurately follows branches, jumps, and delay slots to separate true reachable code from embedded float/ASCII/jump-table data in `.text`.
 - **Per-Trap PC & ±2 Instruction Context (`android/native/native_bridge.cpp`)**: upgraded Traps report with `CFG Reachability` breakdown, `Most frequent REACHABLE unsupported encodings`, and `Top Trap Context (±2 Neighboring Instructions)` blocks showing exact `PC` and decoded neighboring words.
