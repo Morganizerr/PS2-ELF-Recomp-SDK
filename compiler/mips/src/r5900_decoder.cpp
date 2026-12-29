@@ -136,6 +136,16 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
             case 0x11: d.opcode = Opcode::Bgezal; d.is_call = true; break;
             case 0x12: d.opcode = Opcode::Bltzall; d.is_branch_likely = true; d.is_call = true; break;
             case 0x13: d.opcode = Opcode::Bgezall; d.is_branch_likely = true; d.is_call = true; break;
+            case 0x18:
+                d.opcode = Opcode::Mtsab;
+                d.is_branch = false;
+                d.has_delay_slot = false;
+                break;
+            case 0x19:
+                d.opcode = Opcode::Mtsah;
+                d.is_branch = false;
+                d.has_delay_slot = false;
+                break;
             default:
                 d.opcode = Opcode::Invalid;
                 d.is_supported = false;
@@ -381,6 +391,8 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         case 0x29: d.opcode = Opcode::Sh;    break;
         case 0x2A: d.opcode = Opcode::Swl;   break;
         case 0x2B: d.opcode = Opcode::Sw;    break;
+        case 0x2C: d.opcode = Opcode::Sdl;   break;
+        case 0x2D: d.opcode = Opcode::Sdr;   break;
         case 0x2E: d.opcode = Opcode::Swr;   break;
         case 0x31: d.opcode = Opcode::Lwc1;  d.ft = d.rt; break;
         case 0x36:
@@ -477,6 +489,10 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Daddiu:  o << "daddiu " << rt << ", " << rs << ", " << d.imm; break;
         case Opcode::Ldl:     o << "ldl " << rt << ", " << d.imm << "(" << rs << ")"; break;
         case Opcode::Ldr:     o << "ldr " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Sdl:     o << "sdl " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Sdr:     o << "sdr " << rt << ", " << d.imm << "(" << rs << ")"; break;
+        case Opcode::Mtsab:   o << "mtsab " << rs << ", " << d.imm; break;
+        case Opcode::Mtsah:   o << "mtsah " << rs << ", " << d.imm; break;
         case Opcode::Slti:    o << "slti " << rt << ", " << rs << ", " << d.imm; break;
         case Opcode::Sltiu:   o << "sltiu " << rt << ", " << rs << ", " << d.imm; break;
         case Opcode::Andi:    o << "andi " << rt << ", " << rs << ", " << Hex32(d.uimm); break;

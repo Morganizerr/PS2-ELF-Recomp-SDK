@@ -57,6 +57,14 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.6.5
+
+- **ELF-aware code vs data analysis:** `ElfAnalyzer` now prefers `SHF_ALLOC | SHF_EXECINSTR` section headers (`ConfirmedCode`) before falling back to `PT_LOAD | PF_X` segments (`ProbableCode`) for stripped ELFs, excluding non-executable allocated data sections (`.rodata`/`.data`/strings/constants) into `excluded_data_regions`.
+- **R5900 instruction accuracy:** Added `SDL` (`0x2C`), `SDR` (`0x2D`), `MTSAB` (`REGIMM rt=0x18`), and `MTSAH` (`REGIMM rt=0x19`) across decoder, disassembler, IR classifier, `EeRuntime` (`sa_` register + save/load state), and C++20 code generator.
+- **Categorized unsupported instruction report:** Added `confidence`, `source_region`, `function_name`, and `count` to `UnsupportedInstructionRecord`, plus `confirmed_unsupported`, `probable_unsupported`, `unknown_unsupported`, `excluded_data_regions`, and `excluded_data_bytes` counters on `RecompileOutput`.
+- **Regression tests:** Added `tests/unit/test_v065_accuracy.cpp` covering ELF `.text`/`.rodata` separation, stripped ELF fallback, `SDL`/`SDR` + `LDL`/`LDR` round-trips across all 8 byte alignments, `MTSAB`/`MTSAH`, and MMI/COP1/COP2 checks.
+- Bumped SDK version to `0.6.5` and Android `versionCode` to `13`.
+
 ## v0.6.4
 
 - Added streaming support for raw PlayStation 2 BIN disc images with 2352-byte and 2448-byte sectors (Mode 1 and Mode 2/Form 1 layouts), alongside cooked 2048-byte ISO images.

@@ -41,6 +41,7 @@ void EeRuntime::Reset() {
     lo_ = 0;
     hi1_ = 0;
     lo1_ = 0;
+    sa_ = 0;
     pc_ = 0;
     ClearBranchState();
     std::fill(main_ram_.begin(), main_ram_.end(), u8{0});
@@ -667,6 +668,10 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Daddiu: SetGprU64(d.rt, GetGprU64(d.rs) + static_cast<u64>(static_cast<i64>(d.imm))); return true;
         case mips::Opcode::Ldl:    ExecLdl(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
         case mips::Opcode::Ldr:    ExecLdr(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Sdl:    ExecSdl(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Sdr:    ExecSdr(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
+        case mips::Opcode::Mtsab:  ExecMtsab(d.rs, d.imm); return true;
+        case mips::Opcode::Mtsah:  ExecMtsah(d.rs, d.imm); return true;
         case mips::Opcode::Qmfc2:  ExecQmfc2(d.rt, d.fs); return true;
         case mips::Opcode::Qmtc2:  ExecQmtc2(d.rt, d.fs); return true;
         case mips::Opcode::Cfc2:   ExecCfc2(d.rt, d.fs); return true;
@@ -922,6 +927,7 @@ EeSnapshot EeRuntime::SaveState(bool include_ram) const {
     snap.lo = lo_;
     snap.hi1 = hi1_;
     snap.lo1 = lo1_;
+    snap.sa = sa_;
     snap.pc = pc_;
     snap.branch_pending = branch_pending_;
     snap.in_delay_slot = in_delay_slot_;
@@ -952,6 +958,7 @@ bool EeRuntime::LoadState(const EeSnapshot& snap) {
     lo_ = snap.lo;
     hi1_ = snap.hi1;
     lo1_ = snap.lo1;
+    sa_ = snap.sa;
     pc_ = snap.pc;
     branch_pending_ = snap.branch_pending;
     in_delay_slot_ = snap.in_delay_slot;
@@ -1007,6 +1014,42 @@ void EeRuntime::ExecLdr(u8 rt, GuestAddress addr) noexcept {
     const u64 mask = (shift == 0) ? 0ull : (0xFFFFFFFFFFFFFFFFull << (64u - shift));
     const u64 merged = (reg & mask) | (mem >> shift);
     SetGprU64(rt, merged);
+}
+
+// MIPS64 little-endian unaligned doubleword store left (SDL)
+void EeRuntime::ExecSdl(u8 rt, GuestAddress addr) noexcept {
+    const u32 shift = (addr & 7u) * 8u;
+    const GuestAddress aligned = addr & ~7u;
+    const u64 mem = Read64(aligned);
+    const u64 reg = GetGprU64(rt);
+    const u64 mask = (shift == 56u) ? 0ull : (0xFFFFFFFFFFFFFFFFull << (shift + 8u));
+    const u64 val = (mem & mask) | (reg >> (56u - shift));
+    Write64(aligned, val);
+}
+
+// MIPS64 little-endian unaligned doubleword store right (SDR)
+void EeRuntime::ExecSdr(u8 rt, GuestAddress addr) noexcept {
+    const u32 shift = (addr & 7u) * 8u;
+    const GuestAddress aligned = addr & ~7u;
+    const u64 mem = Read64(aligned);
+    const u64 reg = GetGprU64(rt);
+    const u64 mask = (shift == 0u) ? 0ull : ((1ull << shift) - 1ull);
+    const u64 val = (mem & mask) | (reg << shift);
+    Write64(aligned, val);
+}
+
+// R5900 REGIMM rt=0x18: MTSAB rs, imm (byte shift amount into SA register)
+void EeRuntime::ExecMtsab(u8 rs, i16 imm) noexcept {
+    const u32 v = static_cast<u32>(GetGprU64(rs) & 0xFu);
+    const u32 i = static_cast<u32>(static_cast<i32>(imm)) & 0xFu;
+    sa_ = ((v ^ i) & 0xFu) * 8u;
+}
+
+// R5900 REGIMM rt=0x19: MTSAH rs, imm (halfword shift amount into SA register)
+void EeRuntime::ExecMtsah(u8 rs, i16 imm) noexcept {
+    const u32 v = static_cast<u32>(GetGprU64(rs) & 0x7u);
+    const u32 i = static_cast<u32>(static_cast<i32>(imm)) & 0x7u;
+    sa_ = ((v ^ i) & 0x7u) * 16u;
 }
 
 void EeRuntime::ExecQmfc2(u8 rt, u8 fs) noexcept {

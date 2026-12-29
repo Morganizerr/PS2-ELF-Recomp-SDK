@@ -115,6 +115,8 @@ IrOp ClassifyOp(const mips::DecodedInstruction& d) noexcept {
         case mips::Opcode::Sqc2:
         case mips::Opcode::Swl:
         case mips::Opcode::Swr:
+        case mips::Opcode::Sdl:
+        case mips::Opcode::Sdr:
         case mips::Opcode::Swc1:
             return IrOp::Store;
         case mips::Opcode::Lb:

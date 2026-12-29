@@ -475,32 +475,63 @@ Result<ElfAnalysisResult> ElfAnalyzer::AnalyzeBuffer(
         }
     }
 
-    // 7. Identify Executable Regions (prefer PT_LOAD|PF_X segments; fall back to SHF_EXECINSTR sections)
-    for (const auto& seg : result.segments) {
-        if (seg.IsLoadable() && seg.IsExecutable() && seg.filesz > 0 &&
-            RangeInBounds(data.size(), seg.offset, seg.filesz)) {
+    // 7. ELF-Aware Executable Region Selection (v0.6.5):
+    //    Prefer SHF_ALLOC | SHF_EXECINSTR sections FIRST so .rodata/.data/strings/floats
+    //    co-located inside a PT_LOAD|PF_X segment are NOT decoded as MIPS instructions.
+    for (const auto& sec : result.sections) {
+        if (sec.size == 0 || sec.type == SHT_NULL) continue;
+        const std::string sec_name = sec.name.empty()
+            ? ("section[" + std::to_string(sec.index) + "]")
+            : sec.name;
+        if (sec.IsAllocated() && sec.IsExecutable() && sec.type != SHT_NOBITS &&
+            RangeInBounds(data.size(), sec.offset, sec.size)) {
             ExecutableRegion reg;
-            reg.source_name = "segment[" + std::to_string(seg.index) + "]";
-            reg.start_vaddr = seg.vaddr;
-            reg.end_vaddr = seg.vaddr + seg.filesz;
-            reg.file_offset = seg.offset;
-            reg.file_size = seg.filesz;
-            reg.instruction_count = seg.filesz / 4;
+            reg.source_name = sec_name;
+            reg.start_vaddr = sec.addr;
+            reg.end_vaddr = sec.addr + sec.size;
+            reg.file_offset = sec.offset;
+            reg.file_size = sec.size;
+            reg.instruction_count = sec.size / 4;
+            reg.confidence = CodeConfidence::ConfirmedCode;
+            reg.from_section_header = true;
             result.executable_regions.push_back(std::move(reg));
+        } else if (sec.IsAllocated() && !sec.IsExecutable() && sec.type != SHT_NOBITS) {
+            ExcludedDataRegion excl;
+            excl.source_name = sec_name;
+            excl.start_vaddr = sec.addr;
+            excl.end_vaddr = sec.addr + sec.size;
+            excl.file_offset = sec.offset;
+            excl.file_size = sec.size;
+            excl.reason = "non-executable allocated section (SHF_EXECINSTR not set)";
+            result.excluded_data_bytes += sec.size;
+            result.excluded_data_regions.push_back(std::move(excl));
         }
     }
+    // Stripped ELF fallback (no SHF_EXECINSTR section headers present): use PT_LOAD|PF_X as ProbableCode
     if (result.executable_regions.empty()) {
-        for (const auto& sec : result.sections) {
-            if (sec.IsAllocated() && sec.IsExecutable() && sec.type != SHT_NOBITS && sec.size > 0 &&
-                RangeInBounds(data.size(), sec.offset, sec.size)) {
+        for (const auto& seg : result.segments) {
+            if (seg.IsLoadable() && seg.IsExecutable() && seg.filesz > 0 &&
+                RangeInBounds(data.size(), seg.offset, seg.filesz)) {
                 ExecutableRegion reg;
-                reg.source_name = sec.name.empty() ? "section[" + std::to_string(sec.index) + "]" : sec.name;
-                reg.start_vaddr = sec.addr;
-                reg.end_vaddr = sec.addr + sec.size;
-                reg.file_offset = sec.offset;
-                reg.file_size = sec.size;
-                reg.instruction_count = sec.size / 4;
+                reg.source_name = "segment[" + std::to_string(seg.index) + "]";
+                reg.start_vaddr = seg.vaddr;
+                reg.end_vaddr = seg.vaddr + seg.filesz;
+                reg.file_offset = seg.offset;
+                reg.file_size = seg.filesz;
+                reg.instruction_count = seg.filesz / 4;
+                reg.confidence = CodeConfidence::ProbableCode;
+                reg.from_section_header = false;
                 result.executable_regions.push_back(std::move(reg));
+            } else if (seg.IsLoadable() && !seg.IsExecutable() && seg.filesz > 0) {
+                ExcludedDataRegion excl;
+                excl.source_name = "segment[" + std::to_string(seg.index) + "]";
+                excl.start_vaddr = seg.vaddr;
+                excl.end_vaddr = seg.vaddr + seg.filesz;
+                excl.file_offset = seg.offset;
+                excl.file_size = seg.filesz;
+                excl.reason = "non-executable PT_LOAD segment (PF_X not set)";
+                result.excluded_data_bytes += seg.filesz;
+                result.excluded_data_regions.push_back(std::move(excl));
             }
         }
     }

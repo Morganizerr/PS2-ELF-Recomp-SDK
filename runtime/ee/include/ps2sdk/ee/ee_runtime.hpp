@@ -74,6 +74,7 @@ struct EeSnapshot {
     bool interrupts_enabled = false;
     u64 hi = 0, lo = 0;
     u64 hi1 = 0, lo1 = 0;
+    u32 sa = 0;
     GuestAddress pc = 0;
     bool branch_pending = false;
     bool in_delay_slot = false;
@@ -134,6 +135,8 @@ public:
     [[nodiscard]] u64 GetLo1() const noexcept { return lo1_; }
     void SetHi1(u64 v) noexcept { hi1_ = v; }
     void SetLo1(u64 v) noexcept { lo1_ = v; }
+    [[nodiscard]] u32 GetSa() const noexcept { return sa_; }
+    void SetSa(u32 v) noexcept { sa_ = v; }
 
     // Multiply/Divide helpers (shared by generated code and interpreter)
     void ExecMult(u8 rs, u8 rt) noexcept;
@@ -171,6 +174,10 @@ public:
     void SetCop2Ctrl(u8 reg, u32 val) noexcept;
     void ExecLdl(u8 rt, GuestAddress addr) noexcept;
     void ExecLdr(u8 rt, GuestAddress addr) noexcept;
+    void ExecSdl(u8 rt, GuestAddress addr) noexcept;
+    void ExecSdr(u8 rt, GuestAddress addr) noexcept;
+    void ExecMtsab(u8 rs, i16 imm) noexcept;
+    void ExecMtsah(u8 rs, i16 imm) noexcept;
     void ExecQmfc2(u8 rt, u8 fs) noexcept;
     void ExecQmtc2(u8 rt, u8 fs) noexcept;
     void ExecCfc2(u8 rt, u8 fs) noexcept;
@@ -262,6 +269,7 @@ private:
     bool interrupts_enabled_ = false;
     u64 hi_ = 0, lo_ = 0;
     u64 hi1_ = 0, lo1_ = 0;
+    u32 sa_ = 0;
     GuestAddress pc_ = 0;
 
     // Delay slot state

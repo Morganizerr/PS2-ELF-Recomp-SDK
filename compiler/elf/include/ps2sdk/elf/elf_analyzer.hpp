@@ -100,6 +100,23 @@ struct ElfRelocation {
     bool has_addend = false;
 };
 
+enum class CodeConfidence : u8 {
+    ConfirmedCode = 0,  // SHF_ALLOC | SHF_EXECINSTR section
+    ProbableCode = 1,   // PT_LOAD | PF_X fallback (no section headers)
+    UnknownRegion = 2,  // Ambiguous / heuristic region
+    DataExcluded = 3,   // Non-executable data (.rodata, .data, .sdata, strings, floats)
+};
+
+constexpr std::string_view CodeConfidenceToString(CodeConfidence c) noexcept {
+    switch (c) {
+        case CodeConfidence::ConfirmedCode: return "confirmed_code";
+        case CodeConfidence::ProbableCode:  return "probable_code";
+        case CodeConfidence::UnknownRegion: return "unknown_region";
+        case CodeConfidence::DataExcluded:  return "data_excluded";
+    }
+    return "unknown_region";
+}
+
 struct ExecutableRegion {
     std::string source_name;
     GuestAddress start_vaddr = 0;
@@ -107,6 +124,17 @@ struct ExecutableRegion {
     u32 file_offset = 0;
     u32 file_size = 0;
     u32 instruction_count = 0;
+    CodeConfidence confidence = CodeConfidence::ConfirmedCode;
+    bool from_section_header = false;
+};
+
+struct ExcludedDataRegion {
+    std::string source_name;
+    GuestAddress start_vaddr = 0;
+    GuestAddress end_vaddr = 0;
+    u32 file_offset = 0;
+    u32 file_size = 0;
+    std::string reason;
 };
 
 struct InstructionWord {
@@ -136,6 +164,8 @@ struct ElfAnalysisResult {
     std::vector<ElfSymbol> symbols;
     std::vector<ElfRelocation> relocations;
     std::vector<ExecutableRegion> executable_regions;
+    std::vector<ExcludedDataRegion> excluded_data_regions;
+    std::size_t excluded_data_bytes = 0;
     std::vector<FunctionCandidate> function_candidates;
     std::vector<BranchTarget> branch_targets;
     std::vector<Diagnostic> diagnostics;

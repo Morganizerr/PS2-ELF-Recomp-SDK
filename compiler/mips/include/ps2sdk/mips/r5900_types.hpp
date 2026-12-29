@@ -66,7 +66,8 @@ enum class Opcode {
     Addi, Addiu, Daddiu, Slti, Sltiu,
     Andi, Ori, Xori, Lui,
     Lb, Lh, Lw, Lbu, Lhu, Lwu, Ld, Lq, Lwl, Lwr, Ldl, Ldr,
-    Sb, Sh, Sw, Sd, Sq, Swl, Swr,
+    Sb, Sh, Sw, Sd, Sq, Swl, Swr, Sdl, Sdr,
+    Mtsab, Mtsah,
     Lwc1, Swc1, Lqc2, Sqc2,
     // J-Type
     J, Jal,
