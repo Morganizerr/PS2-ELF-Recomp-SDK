@@ -25,7 +25,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.2).
+ * PS2 ELF Recomp SDK — Android DeX / Console UI (v0.6.3).
  * Matte obsidian charcoal + warm amber-gold console studio theme.
  * Fixes AppCompatButton tab-text clipping by using crisp TextView pill tabs,
  * adds a left hardware telemetry rail on wide screens (Samsung DeX),
@@ -605,7 +605,11 @@ class MainActivity : AppCompatActivity() {
         if (m != null) {
             val count = m.groupValues[1]
             railTrapsValue.text = count
-            railTrapsValue.setTextColor(if (count == "0") colorReadyGreen else colorAmber)
+            val clean = count.toLongOrNull() == 0L
+            railTrapsValue.setTextColor(if (clean) colorReadyGreen else colorAmber)
+            // A successful analysis/export is not the same as a fully translated game.
+            statusDotView.text = if (clean) "● READY · 0 UNSUPPORTED" else "● REVIEW REQUIRED · $count UNSUPPORTED"
+            statusDotView.setTextColor(if (clean) colorReadyGreen else colorAmberLight)
         }
     }
 
@@ -674,7 +678,7 @@ class MainActivity : AppCompatActivity() {
         val title = when (tab) {
             1 -> "R5900 Disassembly"
             2 -> "C++20 Code (24 KB Preview — tap Export .cpp for full file)"
-            3 -> "Unsupported R5900 Traps Report"
+            3 -> "Unsupported R5900 Instructions · Review Before Porting"
             else -> "Vulkan Capabilities & Profiler Telemetry"
         }
         singlePaneTitle.text = title

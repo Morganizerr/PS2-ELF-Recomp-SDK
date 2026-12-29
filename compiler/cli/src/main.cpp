@@ -28,7 +28,7 @@
 
 namespace {
 
-constexpr std::string_view kSdkVersion = "0.6.2";
+constexpr std::string_view kSdkVersion = "0.6.3";
 
 void PrintGlobalHelp() {
     std::cout

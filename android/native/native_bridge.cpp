@@ -144,7 +144,11 @@ std::string FormatDisassembly(const std::vector<ps2sdk::u8>& bytes, const ps2sdk
             const auto d = ps2sdk::mips::R5900Decoder::Decode(iw.vaddr, iw.raw);
             oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << iw.vaddr
                 << "  " << std::setw(8) << iw.raw << std::dec
-                << "  " << ps2sdk::mips::R5900Decoder::Disassemble(d) << "\n";
+                << "  " << ps2sdk::mips::R5900Decoder::Disassemble(d);
+            if (!d.is_supported) {
+                oss << "  ; UNSUPPORTED: " << (d.note.empty() ? "decoder/codegen fallback" : d.note);
+            }
+            oss << "\n";
         }
     }
     return oss.str();
@@ -176,8 +180,8 @@ std::string FormatUnsupported(const ps2sdk::recompiler::RecompileOutput& recomp)
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.2 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.6.2 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.6.3 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.6.3 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -77,8 +77,16 @@ public:
               << "project(" << profile.game_id << "_recomp LANGUAGES CXX)\n"
               << "set(CMAKE_CXX_STANDARD 20)\n"
               << "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
+              << "set(PS2SDK_ROOT \"\" CACHE PATH \"Path to PS2-ELF-Recomp-SDK source root\")\n"
+              << "if(NOT EXISTS \"${PS2SDK_ROOT}/CMakeLists.txt\")\n"
+              << "  message(FATAL_ERROR \"Set PS2SDK_ROOT to the PS2-ELF-Recomp-SDK source directory\")\n"
+              << "endif()\n"
+              << "set(PS2SDK_BUILD_CLI OFF CACHE BOOL \"\" FORCE)\n"
+              << "set(PS2SDK_BUILD_TESTS OFF CACHE BOOL \"\" FORCE)\n"
+              << "add_subdirectory(\"${PS2SDK_ROOT}\" \"${CMAKE_BINARY_DIR}/ps2sdk\" EXCLUDE_FROM_ALL)\n"
               << "add_library(" << profile.game_id << "_game STATIC src/generated_game.cpp)\n"
-              << "target_include_directories(" << profile.game_id << "_game PUBLIC include)\n";
+              << "target_include_directories(" << profile.game_id << "_game PUBLIC include)\n"
+              << "target_link_libraries(" << profile.game_id << "_game PRIVATE ps2sdk_ee ps2sdk_common)\n";
         if (!write_file("CMakeLists.txt", cmake.str())) {
             return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write CMakeLists.txt");
         }
@@ -86,7 +94,7 @@ public:
         std::ostringstream report;
         report << "{\n"
                << "  \"game_id\": \"" << profile.game_id << "\",\n"
-               << "  \"sdk_version\": \"0.6.0\",\n"
+               << "  \"sdk_version\": \"0.6.3\",\n"
                << "  \"functions_analyzed\": " << recomp.functions_analyzed << ",\n"
                << "  \"functions_compiled\": " << recomp.function_count << ",\n"
                << "  \"translated_instructions\": " << recomp.translated_instructions << ",\n"

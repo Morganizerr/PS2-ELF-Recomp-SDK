@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.6.2
+# PS2-ELF-Recomp-SDK v0.6.3
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -46,9 +46,9 @@ ps2recomp project --id SLUS_000.00 --title "Homebrew" --out my_game_project
 ps2recomp benchmark
 ```
 
-## Verification Summary (v0.6.2)
+## Verification Summary (v0.6.3)
 
-- **Linux Release build:** verified locally with GCC 14.2.0 and `-Werror`; CLI targets `ps2recomp` and `ps2sdk` linked successfully. `ps2recomp --version` reports 0.6.2.
+- **Linux Release build:** verified locally with GCC 14.2.0 and `-Werror`; CLI targets `ps2recomp` and `ps2sdk` linked successfully. `ps2recomp --version` reports 0.6.3.
 - **DADDIU smoke test:** standalone decoder/interpreter test passed, including 64-bit sign extension.
 - **GoogleTest:** not verified in the offline audit environment because GoogleTest was not installed and FetchContent could not complete. CI installs `libgtest-dev` and is the required verification path.
 - **Android APK / NDK:** configured in GitHub Actions but not built in the local audit environment. Do not treat workflow configuration as proof of a successful APK.

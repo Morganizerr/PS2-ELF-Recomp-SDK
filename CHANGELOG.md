@@ -51,3 +51,7 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 
 ## [0.5.1] - 2026-12-29
 - Initial v0.5.1 release with upgraded R5900 decoder/recompiler, differential tests, charcoal + amber-gold Android Studio UI fix, and unified `game.toml` CLI workflow.
+
+
+## v0.6.3
+- Pipeline diagnostics and project integration fixes.
