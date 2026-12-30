@@ -6,6 +6,15 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.6] - 2026-12-30
+### Fixed
+- **Game Preview auto-Play loop**: replaced single-shot `Step / Play` button in `MainActivity.kt` with separate **`Play`** (continuous `Handler` loop running `250,000` insns/frame until Pause, Stop, trap, or dialog dismiss) and **`Step`** (single frame) buttons, with automatic `stopHomebrewLoop()` on dismiss.
+- **Hidden sidebar version string**: updated `android/native/native_bridge.cpp:429` (`"0.9.2 (arm64-v8a)"` -> `"0.9.6 (arm64-v8a)"`).
+
+### Changed
+- **Live telemetry inside Game Preview**: displays compact `State`, `Current PC`, `Instructions Exec`, `Frames Executed`, `Measured FPS`, `MMIO Writes (DMA/GS)`, `EE Syscalls`, `Hotspot PC`, `Stall Hint`, `Recent Syscalls`, and `Last Error` directly above the framebuffer each frame.
+- Bumped SDK version to `0.9.6` (`versionCode = 33`).
+
 ## [0.9.5] - 2026-12-30
 ### Fixed
 - **GitHub Actions `Linux Build` & `Tests` CI**: updated stale version-pinned assertions in `tests/unit/test_differential.cpp:143` and `tests/unit/test_v065_accuracy.cpp:133` from `"Static Recompiler v0.9.1"` to version-agnostic `"Static Recompiler v"` (all 46/46 CTest cases unblocked).

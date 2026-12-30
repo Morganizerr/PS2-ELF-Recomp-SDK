@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.9.5"
+    private var sdkVer: String = "0.9.6"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -1609,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
         init { System.loadLibrary("ps2sdk_native") }
     }
 
-    // ── Homebrew Lab & Game Preview (v0.9.5) ─────────────────────────────────
+    // ── Homebrew Lab & Game Preview (v0.9.6) ─────────────────────────────────
     private fun mapKeyToPs2Pad(keyCode: Int): Int = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 1 shl 14       // Cross
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 1 shl 13       // Circle
@@ -1724,17 +1724,53 @@ class MainActivity : AppCompatActivity() {
             if (argb != null && argb.size == 640 * 448) {
                 img.setImageBitmap(Bitmap.createBitmap(argb, 640, 448, Bitmap.Config.ARGB_8888))
             }
-            info.text = nativeHomebrewGetStatus().lineSequence().take(6).joinToString(" | ")
+            val lines = nativeHomebrewGetStatus().lines()
+            val pick = listOf("State:", "Current PC:", "Instructions Exec:", "Frames Executed:",
+                              "Measured FPS:", "MMIO Writes", "EE Syscalls", "Hotspot PC:",
+                              "Stall Hint:", "Recent Syscalls", "Last Error:")
+            info.text = lines.filter { l -> pick.any { l.startsWith(it) } }
+                .joinToString("\n") { it.replace(Regex("\\s+"), " ").trim() }
+        }
+        val startAutoPlay = {
+            stopHomebrewLoop()
+            val task = object : Runnable {
+                override fun run() {
+                    if (!homelabRunning || homelabUserPaused) return
+                    val keepGoing = nativeHomebrewStepFrame(250000)
+                    renderFrame()
+                    if (keepGoing && homelabRunning && !homelabUserPaused) {
+                        homelabPreviewHandler.postDelayed(this, 16L)
+                    } else {
+                        homelabRunning = false
+                        stopHomebrewLoop()
+                    }
+                }
+            }
+            homelabLoopRunnable = task
+            homelabPreviewHandler.post(task)
         }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         controls.addView(Button(this).apply {
-            text = "Step / Play"
+            text = "Play"
             setOnClickListener {
                 if (!homelabRunning && nativeHomebrewCanRun()) {
                     nativeHomebrewStart()
                     homelabRunning = true
-                    homelabUserPaused = false
                 }
+                homelabUserPaused = false
+                if (homelabRunning) startAutoPlay()
+                renderFrame()
+            }
+        })
+        controls.addView(Button(this).apply {
+            text = "Step"
+            setOnClickListener {
+                stopHomebrewLoop()
+                if (!homelabRunning && nativeHomebrewCanRun()) {
+                    nativeHomebrewStart()
+                    homelabRunning = true
+                }
+                homelabUserPaused = true
                 nativeHomebrewStepFrame(250000)
                 renderFrame()
             }
@@ -1751,10 +1787,11 @@ class MainActivity : AppCompatActivity() {
         controls.addView(Button(this).apply {
             text = "Restart"
             setOnClickListener {
+                stopHomebrewLoop()
                 if (nativeHomebrewRestart()) {
                     homelabRunning = true
                     homelabUserPaused = false
-                    nativeHomebrewStepFrame(250000)
+                    startAutoPlay()
                 }
                 renderFrame()
             }
@@ -1782,6 +1819,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Game Preview · Real Execution Output")
             .setView(root)
             .setPositiveButton("Close", null)
+            .setOnDismissListener { stopHomebrewLoop() }
             .show()
     }
 
