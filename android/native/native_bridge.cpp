@@ -783,7 +783,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadElf(JNIEnv* env, jobject /
                                 : ("LOAD FAILED: " + g_homelab.LastError()).c_str());
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadDemoElf(JNIEnv* env, jobject /* thiz */) {
     const bool ok = g_homelab.LoadDemoElf();
     return env->NewStringUTF(ok ? g_homelab.FormatStatusReport().c_str()
