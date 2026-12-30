@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private external fun nativeInspectTab(path: String, tab: Int): String
     private external fun nativeExportCpp(path: String): String
     private external fun nativeProbeVulkanAndPerf(): String
+    private external fun nativeGetLastFramebufferArgb(): IntArray?
     private external fun nativeExtractBootElf(isoPath: String, outPath: String): String
 
     private lateinit var heroTitleView: TextView
@@ -75,6 +77,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var leftPane: EditorPane
     private lateinit var rightPane: EditorPane
     private lateinit var singlePane: EditorPane
+    private lateinit var fbPreviewContainer: LinearLayout
+    private lateinit var fbPreviewImage: ImageView
 
     private val tabContainers = mutableListOf<LinearLayout>()
     private val tabItems = mutableListOf<TextView>()
@@ -91,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.8.0"
+    private var sdkVer: String = "0.8.1"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -425,6 +429,37 @@ class MainActivity : AppCompatActivity() {
 
         singlePane = buildEditorPane("Console Output", "v$sdkVer", PaneKind.PLAIN)
         singlePaneCard = singlePane.view
+
+        fbPreviewContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorBgPanel)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = View.GONE
+        }
+        fbPreviewContainer.addView(TextView(this).apply {
+            text = "GS Framebuffer Preview • 640×448 RGBA32  (Amber = P3 GIF · Teal = P2 VIF1 · Silver = P1 VU1)"
+            setTextColor(colorTextSecondary)
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, 0, dp(6))
+        })
+        fbPreviewImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            background = flatBox(Color.parseColor("#121418"), colorBorderStrong, dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                if (isWideLayout()) dp(380) else LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(210)
+            )
+        }
+        fbPreviewContainer.addView(fbPreviewImage)
+        // Insert right below header divider & loadingRow (index 3)
+        fbPreviewContainer.addView(hDivider().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+            ).apply { topMargin = dp(8) }
+        })
+        singlePaneCard.addView(fbPreviewContainer, 3)
         singlePaneCard.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         )
@@ -1037,6 +1072,7 @@ class MainActivity : AppCompatActivity() {
             3 -> "Analyzing R5900 traps & heuristics..."
             else -> "Probing Vulkan GPU capabilities..."
         }
+        fbPreviewContainer.visibility = View.GONE
         singlePane.loadingRow.visibility = View.VISIBLE
         renderPane(singlePane, "", PaneKind.PLAIN)
         val kind = when (tab) {
@@ -1050,8 +1086,16 @@ class MainActivity : AppCompatActivity() {
             } else {
                 nativeInspectTab(path, tab)
             }
+            val fbPixels = if (tab == 4) nativeGetLastFramebufferArgb() else null
             runOnUiThread {
                 singlePane.loadingRow.visibility = View.GONE
+                if (tab == 4 && fbPixels != null && fbPixels.size == 640 * 448) {
+                    val bmp = Bitmap.createBitmap(fbPixels, 640, 448, Bitmap.Config.ARGB_8888)
+                    fbPreviewImage.setImageBitmap(bmp)
+                    fbPreviewContainer.visibility = View.VISIBLE
+                } else {
+                    fbPreviewContainer.visibility = View.GONE
+                }
                 renderPane(singlePane, text, kind)
                 if (tab == 3) updateTrapsFromReport(text)
             }
@@ -1304,6 +1348,7 @@ class MainActivity : AppCompatActivity() {
     private fun showSingleMessage(title: String, message: String) {
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
+        fbPreviewContainer.visibility = View.GONE
         singlePane.loadingRow.visibility = View.GONE
         singlePane.title.text = title
         singlePane.badge.text = "OUTPUT"
@@ -1313,6 +1358,7 @@ class MainActivity : AppCompatActivity() {
     private fun showSingleLoading(title: String, status: String) {
         dualPaneContainer.visibility = View.GONE
         singlePaneCard.visibility = View.VISIBLE
+        fbPreviewContainer.visibility = View.GONE
         singlePane.title.text = title
         singlePane.badge.text = "BUSY"
         singlePane.loadingLabel.text = status

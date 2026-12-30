@@ -140,7 +140,7 @@ TEST(DifferentialTest, BranchDelaySlotEvaluatesConditionBeforeSlot) {
     const auto recomp = recompiler::StaticRecompiler::RecompileBuffer(elf_bytes, analysis.Value());
     ASSERT_TRUE(recomp.Ok());
     EXPECT_NE(recomp.Value().cpp_source.find("const bool _br_take ="), std::string::npos);
-    EXPECT_NE(recomp.Value().cpp_source.find("Static Recompiler v0.8.0"), std::string::npos);
+    EXPECT_NE(recomp.Value().cpp_source.find("Static Recompiler v0.8.1"), std::string::npos);
 }
 
 TEST(DifferentialTest, BranchLikelyNullifiesDelaySlotWhenNotTaken) {

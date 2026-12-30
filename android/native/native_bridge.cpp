@@ -274,7 +274,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.8.0) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.8.1) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -392,12 +392,39 @@ std::string FormatUnsupported(
     return oss.str();
 }
 
+std::vector<ps2sdk::u32> g_last_fb_argb;
+int g_last_fb_w = 0;
+int g_last_fb_h = 0;
+
+ps2sdk::u64 PackGifTagLo(ps2sdk::u16 nloop, bool eop, bool pre, ps2sdk::u16 prim, ps2sdk::gif::GifMode flg, ps2sdk::u8 nreg) {
+    return static_cast<ps2sdk::u64>(nloop & 0x7FFFu) |
+           (eop ? (1ull << 15) : 0ull) |
+           (pre ? (1ull << 46) : 0ull) |
+           (static_cast<ps2sdk::u64>(prim & 0x7FFu) << 47) |
+           (static_cast<ps2sdk::u64>(static_cast<ps2sdk::u8>(flg) & 0x3u) << 58) |
+           (static_cast<ps2sdk::u64>(nreg & 0xFu) << 60);
+}
+
+ps2sdk::u64 PackXyz(ps2sdk::u16 px, ps2sdk::u16 py, ps2sdk::u32 pz) {
+    return static_cast<ps2sdk::u64>(px << 4) |
+           (static_cast<ps2sdk::u64>(py << 4) << 16) |
+           (static_cast<ps2sdk::u64>(pz) << 32);
+}
+
+ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
+    const ps2sdk::u32 r = (rgba & 0x000000FFu) << 16;
+    const ps2sdk::u32 g = (rgba & 0x0000FF00u);
+    const ps2sdk::u32 b = (rgba & 0x00FF0000u) >> 16;
+    const ps2sdk::u32 a = (rgba & 0xFF000000u);
+    return a | r | g | b;
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.0 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.8.0 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.1 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.8.1 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -430,30 +457,71 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     for (int i = 0; i < 120; ++i) tracker.RecordFrameMs(i == 119 ? 24.5 : 16.6);
     const auto s = tracker.Compute(32ull * 1024ull * 1024ull, 0, false);
 
-    std::ostringstream oss;
-    // Live v0.8.0 DMAC -> VIF1 -> VU1 XGKICK -> GIF -> GS(640x448) -> Vulkan staging self-check
+    // Live v0.8.1 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
     ps2sdk::ee::EeRuntime demo_ee;
     ps2sdk::gs::GraphicsBridge bridge;
     bridge.Init(
         640, 448,
         [&](ps2sdk::GuestAddress a) { return demo_ee.Read32(a); },
         [&](ps2sdk::GuestAddress a) { return demo_ee.Read64(a); });
-    const ps2sdk::GuestAddress tadr = 0x00010000u;
-    const ps2sdk::u64 dma_end = 4ull | (7ull << 28);
-    const ps2sdk::u64 gif_tag = 3ull | (1ull << 15) | (1ull << 46) | (6ull << 47) | (1ull << 60);
-    demo_ee.Write64(tadr + 0, dma_end);
-    demo_ee.Write64(tadr + 8, 0);
-    demo_ee.Write64(tadr + 16, gif_tag);
-    demo_ee.Write64(tadr + 24, 0x0Eull);
-    demo_ee.Write64(tadr + 32, 0xFF00A0E5ull);
-    demo_ee.Write64(tadr + 40, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Rgbaq));
-    demo_ee.Write64(tadr + 48, (16ull << 4) | ((16ull << 4) << 16));
-    demo_ee.Write64(tadr + 56, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
-    demo_ee.Write64(tadr + 64, (23ull << 4) | ((23ull << 4) << 16));
-    demo_ee.Write64(tadr + 72, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
-    bridge.SubmitDmaGifChain(tadr);
+    bridge.Gs().ClearFramebuffer(0xFF181412u);  // Dark slate RGBA
+
+    bridge.SetPresentCallback([](std::span<const ps2sdk::u32> rgba, ps2sdk::u32 w, ps2sdk::u32 h) {
+        g_last_fb_w = static_cast<int>(w);
+        g_last_fb_h = static_cast<int>(h);
+        g_last_fb_argb.resize(rgba.size());
+        for (std::size_t i = 0; i < rgba.size(); ++i) {
+            g_last_fb_argb[i] = RgbaToArgb(rgba[i]);
+        }
+    });
+
+    // PATH3: DMAC CH2 (GIF) source-chain END — Amber-Gold sprite (60,60)-(199,159)
+    const ps2sdk::GuestAddress p3_tadr = 0x00010000u;
+    demo_ee.Write64(p3_tadr + 0, 4ull | (7ull << 28));  // QWC=4, ID=END
+    demo_ee.Write64(p3_tadr + 8, 0);
+    demo_ee.Write64(p3_tadr + 16, PackGifTagLo(3, true, true, 6, ps2sdk::gif::GifMode::Packed, 1));
+    demo_ee.Write64(p3_tadr + 24, 0x0Eull);
+    demo_ee.Write64(p3_tadr + 32, 0xFF0B9EF5ull);  // R=245, G=158, B=11 (Amber)
+    demo_ee.Write64(p3_tadr + 40, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Rgbaq));
+    demo_ee.Write64(p3_tadr + 48, PackXyz(60, 60, 100));
+    demo_ee.Write64(p3_tadr + 56, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    demo_ee.Write64(p3_tadr + 64, PackXyz(199, 159, 100));
+    demo_ee.Write64(p3_tadr + 72, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    bridge.SubmitDmaGifChain(p3_tadr);
+
+    // PATH2: DMAC CH1 (VIF1) DIRECT (128-bit aligned) — Teal sprite (240,140)-(399,249)
+    const ps2sdk::GuestAddress p2_madr = 0x00020000u;
+    demo_ee.Write32(p2_madr + 0, 0);
+    demo_ee.Write32(p2_madr + 4, 0);
+    demo_ee.Write32(p2_madr + 8, 0);
+    demo_ee.Write32(p2_madr + 12, (0x50u << 24) | 4u);  // DIRECT imm=4 QW
+    demo_ee.Write64(p2_madr + 16, PackGifTagLo(3, true, true, 6, ps2sdk::gif::GifMode::Packed, 1));
+    demo_ee.Write64(p2_madr + 24, 0x0Eull);
+    demo_ee.Write64(p2_madr + 32, 0xFFB0C94Eull);  // R=78, G=201, B=176 (Teal)
+    demo_ee.Write64(p2_madr + 40, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Rgbaq));
+    demo_ee.Write64(p2_madr + 48, PackXyz(240, 140, 200));
+    demo_ee.Write64(p2_madr + 56, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    demo_ee.Write64(p2_madr + 64, PackXyz(399, 249, 200));
+    demo_ee.Write64(p2_madr + 72, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    bridge.SubmitDmaVif1Normal(p2_madr, 5);
+
+    // PATH1: VU1 XGKICK — Silver-White sprite (430,230)-(579,349)
+    std::vector<ps2sdk::u8> vu_pkt(64, 0);
+    auto put_u64 = [&](std::size_t off, ps2sdk::u64 v) { std::memcpy(vu_pkt.data() + off, &v, 8); };
+    put_u64(0,  PackGifTagLo(3, true, true, 6, ps2sdk::gif::GifMode::Packed, 1));
+    put_u64(8,  0x0Eull);
+    put_u64(16, 0xFFDCDCDCull);  // R=220, G=220, B=220 (Silver)
+    put_u64(24, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Rgbaq));
+    put_u64(32, PackXyz(430, 230, 300));
+    put_u64(40, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    put_u64(48, PackXyz(579, 349, 300));
+    put_u64(56, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    bridge.Vu1().UploadData(0, vu_pkt);
+    bridge.Vu1().TriggerXgkick(0, 4);
+
     bridge.PresentFrame();
 
+    std::ostringstream oss;
     oss << ps2sdk::vulkan::ProbeVulkanCapabilities() << "\n"
         << bridge.FormatTelemetryReport() << "\n"
         << "=== Profiler Telemetry (Synthetic Baseline) ===\n"
@@ -463,6 +531,17 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
         << "EE Main RAM:      " << (s.ram_bytes / (1024 * 1024)) << " MB\n"
         << "Audio Underruns:  " << s.audio_underruns << "\n";
     return env->NewStringUTF(oss.str().c_str());
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeGetLastFramebufferArgb(JNIEnv* env, jobject /* thiz */) {
+    if (g_last_fb_argb.empty()) return nullptr;
+    jintArray out = env->NewIntArray(static_cast<jsize>(g_last_fb_argb.size()));
+    if (!out) return nullptr;
+    env->SetIntArrayRegion(
+        out, 0, static_cast<jsize>(g_last_fb_argb.size()),
+        reinterpret_cast<const jint*>(g_last_fb_argb.data()));
+    return out;
 }
 
 extern "C" JNIEXPORT jstring JNICALL

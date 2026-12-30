@@ -57,6 +57,11 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.8.1
+- **Full `PATH1 + PATH2 + PATH3` Self-Check on Android (`android/native/native_bridge.cpp`)**: the `Vulkan` tab now exercises all three PS2 GIF submission paths end-to-end into the `640×448` RGBA32 `GsState` framebuffer (Amber `PATH3` DMAC CH2 GIF chain, Teal `PATH2` DMAC CH1 VIF1 `DIRECT`, Silver `PATH1` VU1 `XGKICK`).
+- **Live Framebuffer Preview (`MainActivity.kt`)**: added `nativeGetLastFramebufferArgb()` (RGBA→ARGB_8888) and an inline monochrome-framed `ImageView` preview inside the `Vulkan` tab so rendered GS sprites are visible directly on Samsung DeX / Android.
+- Bumped SDK version to `0.8.1` and Android `versionCode` to `23`.
+
 ## v0.8.0
 - **Unified Graphics Bridge (`runtime/gs/include/ps2sdk/gs/graphics_bridge.hpp`)**: connects all three PS2 graphics submission paths end-to-end into `GsState` (RGBA32 `640×448` framebuffer + depth/alpha/scissor/blend) with Vulkan staging `PresentCallback`:
   - **PATH1**: `VU1 XGKICK` → `GIF` → `GS`
