@@ -54,12 +54,20 @@ public:
     static constexpr u32 kDefaultHeapBase  = 0x00200000u;
     static constexpr u32 kDefaultHeapEnd   = 0x01F00000u;
 
+    EeSyscallDispatcher() { Reset(); }
+
     void Reset() {
         threads_.clear();
         semas_.clear();
         intc_handlers_.clear();
         dmac_handlers_.clear();
         sif_regs_.clear();
+        // Default PS2 EE/IOP BIOS boot handshake state (prevents infinite SifGetReg wait loops)
+        sif_regs_[0x4u] = 0x00070000u;         // SIF_REG_SMFLG: SIFINIT | CMDINIT | BOOTEND
+        sif_regs_[0x80000000u] = 0u;           // SIF_REG_MAINADDR
+        sif_regs_[0x80000001u] = 0u;           // SIF_REG_SUBADDR
+        sif_regs_[0x80000002u] = 0u;           // SIF_REG_MSCOM
+        last_sif_get_reg_ = 0u;
         next_thread_id_ = 2;
         next_sema_id_ = 1;
         next_handler_id_ = 1;
@@ -292,6 +300,7 @@ public:
                 sif_regs_[a0] = a1;
                 return finish("SifSetReg", 0);
             case 0x7A: {  // sceSifGetReg(reg)
+                last_sif_get_reg_ = a0;
                 const auto it = sif_regs_.find(a0);
                 return finish("SifGetReg", (it != sif_regs_.end()) ? it->second : 0u);
             }
@@ -318,6 +327,7 @@ public:
     [[nodiscard]] u64 HandledCount() const noexcept { return handled_count_; }
     [[nodiscard]] u64 UnhandledCount() const noexcept { return unhandled_count_; }
     [[nodiscard]] u32 LastSyscallId() const noexcept { return last_syscall_id_; }
+    [[nodiscard]] u32 LastSifGetReg() const noexcept { return last_sif_get_reg_; }
     [[nodiscard]] const char* LastSyscallName() const noexcept { return last_syscall_name_; }
     [[nodiscard]] u32 HeapBase() const noexcept { return heap_base_; }
     [[nodiscard]] u32 HeapEnd() const noexcept { return heap_end_; }
@@ -375,6 +385,7 @@ private:
     u64 handled_count_ = 0;
     u64 unhandled_count_ = 0;
     u32 last_syscall_id_ = 0;
+    u32 last_sif_get_reg_ = 0;
     const char* last_syscall_name_ = "none";
 };
 

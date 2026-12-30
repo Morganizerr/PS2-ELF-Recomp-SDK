@@ -596,7 +596,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.7) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.8) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -615,7 +615,11 @@ public:
             << "GS Draw Calls:        " << bridge_.Gs().draw_calls << "\n"
             << "SPU2 Frames Mixed:    " << spu2_.frames_mixed << "\n"
             << "MMIO Writes (DMA/GS): " << dmac_writes_ << " / " << gs_writes_ << "\n"
-            << "EE Syscalls (OK/Miss):" << syscalls_.HandledCount() << " / " << syscalls_.UnhandledCount() << " (last=" << syscalls_.LastSyscallName() << ")\n";
+            << "EE Syscalls (OK/Miss):" << syscalls_.HandledCount() << " / " << syscalls_.UnhandledCount() << " (last=" << syscalls_.LastSyscallName();
+        if (std::string(syscalls_.LastSyscallName()) == "SifGetReg") {
+            oss << "[0x" << ToHex(syscalls_.LastSifGetReg()) << "]";
+        }
+        oss << ")\n";
         if (hotspot_hits_ > 0u) {
             oss << "Hotspot PC:           0x" << ToHex(hotspot_pc_)
                 << " (hits=" << hotspot_hits_ << "/" << last_frame_steps_

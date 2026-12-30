@@ -6,6 +6,16 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.8] - 2026-12-30
+### Fixed
+- **SIF boot-ready handshake (`sceSifGetReg` `0x7A`)**: seeded default PS2 EE/IOP BIOS registers in `EeSyscallDispatcher::Reset()` (and constructor):
+  - `SIF_REG_SMFLG (0x4)` = `0x00070000` (`SIFINIT | CMDINIT | BOOTEND`, unblocking *Harvest Moon*'s `2,459,418`-call `SifGetReg` wait loop at `0x1044a0`).
+  - `SIF_REG_MAINADDR (0x80000000)`, `SIF_REG_SUBADDR (0x80000001)`, `SIF_REG_MSCOM (0x80000002)` = `0`.
+
+### Changed
+- Added `LastSifGetReg()` diagnostics to `HomebrewSession::FormatStatusReport()` so `last=SifGetReg[0x...]` shows the exact register ID being polled.
+- Bumped SDK version to `0.9.8` (`versionCode = 35`).
+
 ## [0.9.7] - 2026-12-30
 ### Fixed
 - **Zero UI lag / ANR during Game Preview**: moved `Play`, `Step`, and `Run Game` frame execution off the Android Main Thread onto dedicated daemon worker threads with `AtomicBoolean` cancellation.
