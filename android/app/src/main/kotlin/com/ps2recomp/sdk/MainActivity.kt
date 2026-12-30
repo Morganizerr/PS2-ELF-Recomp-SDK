@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private external fun nativeGetLastFramebufferArgb(): IntArray?
     private external fun nativeExtractBootElf(isoPath: String, outPath: String): String
     private external fun nativeHomebrewLoadElf(path: String): String
+    private external fun nativeHomebrewLoadDemoElf(): String
     private external fun nativeHomebrewCanRun(): Boolean
     private external fun nativeHomebrewStart(): Boolean
     private external fun nativeHomebrewPause()
@@ -119,7 +120,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.9.0"
+    private var sdkVer: String = "0.9.1"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -1608,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
         init { System.loadLibrary("ps2sdk_native") }
     }
 
-    // ── Homebrew Lab & Game Preview (v0.9.0) ─────────────────────────────────
+    // ── Homebrew Lab & Game Preview (v0.9.1) ─────────────────────────────────
     private fun mapKeyToPs2Pad(keyCode: Int): Int = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 1 shl 14       // Cross
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 1 shl 13       // Circle
@@ -1650,8 +1651,13 @@ class MainActivity : AppCompatActivity() {
             text = "Run Game"
             isEnabled = nativeHomebrewCanRun()
         }
-        val loadBtn = Button(this).apply { text = "Load Active ELF" }
+        val loadBtn = Button(this).apply { text = "Active ELF" }
+        val demoBtn = Button(this).apply { text = "Demo ELF" }
         val stopBtn = Button(this).apply { text = "Stop" }
+        demoBtn.setOnClickListener {
+            statusText.text = nativeHomebrewLoadDemoElf()
+            runBtn.isEnabled = nativeHomebrewCanRun()
+        }
         val previewBtn = Button(this).apply { text = "Preview" }
 
         loadBtn.setOnClickListener {
@@ -1681,6 +1687,7 @@ class MainActivity : AppCompatActivity() {
         previewBtn.setOnClickListener { openGamePreviewDialog() }
 
         btnRow.addView(loadBtn)
+        btnRow.addView(demoBtn)
         btnRow.addView(runBtn)
         btnRow.addView(stopBtn)
         btnRow.addView(previewBtn)

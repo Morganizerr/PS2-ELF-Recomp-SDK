@@ -188,6 +188,10 @@ public:
     void ExecVu0MacroBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
     void ExecVu0MacroAccBc(u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
     [[nodiscard]] float GetVu0Acc(u8 lane) const noexcept { return vu0_acc_[lane & 3u]; }
+    void ExecVu0MacroQ(u8 fs, u8 ft, u8 fsf, u8 ftf, u8 op) noexcept;
+    [[nodiscard]] float GetVu0Q() const noexcept { return vu0_q_; }
+    using MmioWriteFn = std::function<bool(GuestAddress addr, u64 value, u32 width_bytes)>;
+    void SetMmioWriteCallback(MmioWriteFn fn) { mmio_write_cb_ = std::move(fn); }
 
     // R5900 MMI 128-bit integer ops
     void ExecMmiPaddb(u8 rd, u8 rs, u8 rt) noexcept;
@@ -274,6 +278,8 @@ private:
     std::array<u32, 32> cop1_ctrl_{};
     std::array<Reg128, 32> cop2_vf_{};
     std::array<float, 4> vu0_acc_{};
+    float vu0_q_ = 1.0f;
+    MmioWriteFn mmio_write_cb_{};
     std::array<u32, 32> cop2_ctrl_{};
     std::array<float, 32> fpr_{};
     float fpu_acc_ = 0.0f;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cmath>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
@@ -471,11 +472,13 @@ void EeRuntime::Write16(GuestAddress addr, u16 value) {
 }
 
 void EeRuntime::Write32(GuestAddress addr, u32 value) {
+    if (mmio_write_cb_ && mmio_write_cb_(addr, static_cast<u64>(value), 4u)) return;
     u8* p = MapAddress(addr, 4);
     if (p) std::memcpy(p, &value, 4);
 }
 
 void EeRuntime::Write64(GuestAddress addr, u64 value) {
+    if (mmio_write_cb_ && mmio_write_cb_(addr, value, 8u)) return;
     u8* p = MapAddress(addr, 8);
     if (p) std::memcpy(p, &value, 8);
 }
@@ -691,6 +694,9 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::VmulBc:   ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 2, static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::VmulaBc:  ExecVu0MacroAccBc(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 0, static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::VmaddaBc: ExecVu0MacroAccBc(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 1, static_cast<u8>(d.raw & 0x3u)); return true;
+        case mips::Opcode::Vdiv:     ExecVu0MacroQ(d.fs, d.ft, static_cast<u8>((d.raw >> 21) & 3u), static_cast<u8>((d.raw >> 23) & 3u), 0); return true;
+        case mips::Opcode::Vsqrt:    ExecVu0MacroQ(d.fs, d.ft, static_cast<u8>((d.raw >> 21) & 3u), static_cast<u8>((d.raw >> 23) & 3u), 1); return true;
+        case mips::Opcode::Vrsqrt:   ExecVu0MacroQ(d.fs, d.ft, static_cast<u8>((d.raw >> 21) & 3u), static_cast<u8>((d.raw >> 23) & 3u), 2); return true;
         case mips::Opcode::Slti:   SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
         case mips::Opcode::Sltiu:  SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
         case mips::Opcode::Andi:   SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;
@@ -1197,6 +1203,22 @@ void EeRuntime::ExecVu0MacroAccBc(u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept 
             case 1: vu0_acc_[lane] = vu0_acc_[lane] + a[lane] * bc_val; break;   // VMADDAbc
             default: break;
         }
+    }
+}
+
+void EeRuntime::ExecVu0MacroQ(u8 fs, u8 ft, u8 fsf, u8 ftf, u8 op) noexcept {
+    const Reg128 a_reg = GetCop2Vf(fs);
+    const Reg128 b_reg = GetCop2Vf(ft);
+    float a[4]{}, b[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(b, &b_reg, sizeof(b));
+    const float num = a[fsf & 3u];
+    const float den = b[ftf & 3u];
+    switch (op) {
+        case 0: vu0_q_ = (den == 0.0f) ? 0.0f : (num / den); break;                         // VDIV
+        case 1: vu0_q_ = std::sqrt(std::fabs(den)); break;                                  // VSQRT
+        case 2: vu0_q_ = (den == 0.0f) ? 0.0f : (num / std::sqrt(std::fabs(den))); break;   // VRSQRT
+        default: break;
     }
 }
 

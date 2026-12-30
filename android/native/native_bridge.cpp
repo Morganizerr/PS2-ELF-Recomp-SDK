@@ -276,7 +276,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.9.0) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.9.1) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -425,8 +425,8 @@ ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.9.0 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.9.0 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.9.1 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.9.1 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -459,7 +459,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     for (int i = 0; i < 120; ++i) tracker.RecordFrameMs(i == 119 ? 24.5 : 16.6);
     const auto s = tracker.Compute(32ull * 1024ull * 1024ull, 0, false);
 
-    // Live v0.9.0 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
+    // Live v0.9.1 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
     ps2sdk::ee::EeRuntime demo_ee;
     ps2sdk::gs::GraphicsBridge bridge;
     bridge.Init(
@@ -546,7 +546,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     bridge.SubmitGifQwordsU64(tex_pkt);
     bridge.DrawTexturedSpriteFromVram(420, 48, 579, 191, 8, 8, 0, 400);
 
-    // v0.9.0: Upload 8x8 4-bit CLUT4 sprite indices (32 B = 2 QWC) + 16-entry RGBA32 palette (64 B = 4 QWC)
+    // v0.9.1: Upload 8x8 4-bit CLUT4 sprite indices (32 B = 2 QWC) + 16-entry RGBA32 palette (64 B = 4 QWC)
     std::vector<ps2sdk::u64> clut_pkt;
     const ps2sdk::u64 clut_tag_lo = 6ull | (1ull << 15) | (2ull << 58);  // NLOOP=6 QWC, EOP=1, FLG=IMAGE
     clut_pkt.push_back(clut_tag_lo);
@@ -766,7 +766,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeExtractBootElf(JNIEnv* env, jobject /*
 }
 
 // =========================================================================
-// Homebrew Lab & Game Preview JNI Bridge (v0.9.0)
+// Homebrew Lab & Game Preview JNI Bridge (v0.9.1)
 // =========================================================================
 namespace {
 ps2sdk::homelab::HomebrewSession g_homelab;
@@ -781,6 +781,13 @@ Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadElf(JNIEnv* env, jobject /
     const bool ok = g_homelab.LoadElfFromFile(path);
     return env->NewStringUTF(ok ? g_homelab.FormatStatusReport().c_str()
                                 : ("LOAD FAILED: " + g_homelab.LastError()).c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadDemoElf(JNIEnv* env, jobject /* thiz */) {
+    const bool ok = g_homelab.LoadDemoElf();
+    return env->NewStringUTF(ok ? g_homelab.FormatStatusReport().c_str()
+                                : ("DEMO LOAD FAILED: " + g_homelab.LastError()).c_str());
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

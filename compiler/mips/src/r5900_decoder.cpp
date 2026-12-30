@@ -321,6 +321,15 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         } else if ((d.rs & 0x10u) != 0 && funct >= 0x3Cu && funct <= 0x3Fu && d.fd == 2u) {
             d.opcode = Opcode::VmaddaBc;
             d.is_supported = true;
+        } else if ((d.raw & 0xFE0007FFu) == 0x4A0003BCu) {
+            d.opcode = Opcode::Vdiv;
+            d.is_supported = true;
+        } else if ((d.raw & 0xFE0007FFu) == 0x4A0003BDu) {
+            d.opcode = Opcode::Vsqrt;
+            d.is_supported = true;
+        } else if ((d.raw & 0xFE0007FFu) == 0x4A0003BEu) {
+            d.opcode = Opcode::Vrsqrt;
+            d.is_supported = true;
         } else {
             d.opcode = Opcode::Cop2Macro;
             d.is_supported = false;
@@ -644,6 +653,9 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::VmulBc:   return "vmul_bc";
         case Opcode::VmulaBc:  return "vmula_bc";
         case Opcode::VmaddaBc: return "vmadda_bc";
+        case Opcode::Vdiv:     return "vdiv";
+        case Opcode::Vsqrt:    return "vsqrt";
+        case Opcode::Vrsqrt:   return "vrsqrt";
         case Opcode::Paddb:   o << "paddb " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddh:   o << "paddh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddw:   o << "paddw " << rd << ", " << rs << ", " << rt; break;

@@ -1,3 +1,9 @@
+## [0.9.1] - 2026-12-30
+### Added
+- **DMAC / GS MMIO Hooks (`HomebrewSession`)**: Wired `EeRuntime::SetMmioWriteCallback` for `DMAC CH1 (0x10009000..0x10009030)`, `DMAC CH2 (0x1000A000..0x1000A030)`, and `GS BGCOLOR (0x120000E0)` straight into `GraphicsBridge`.
+- **Built-in Demo Homebrew ELF (`Demo ELF` button)**: Added `HomebrewSession::BuildDemoSpriteElf()` — real R5900 machine code that writes a GIF `A+D` sprite packet and kicks DMAC CH2 via MMIO to render live Amber & Teal sprites inside **Game Preview**.
+- **VU0 `Q`-Register Ops (`VDIV`, `VSQRT`, `VRSQRT`)**: Implemented verified encodings (`0x4a0003bc`, `0x4a0003bd`, `0x4a0003be`) resolving the top remaining reachable traps (`0x4a0303bd`, `0x4a0503bd`, `0x4a0703bd`) on *Harvest Moon - Save the Homeland*.
+
 ## [0.9.0] - 2026-12-30
 ### Added
 - **Homebrew Lab & Game Preview** (`runtime/homelab/include/ps2sdk/homelab/`):

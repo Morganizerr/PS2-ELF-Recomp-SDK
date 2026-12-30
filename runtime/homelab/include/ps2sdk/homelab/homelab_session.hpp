@@ -101,7 +101,8 @@ public:
             config_.fb_width, config_.fb_height,
             [this](GuestAddress a) { return ee_.Read32(a); },
             [this](GuestAddress a) { return ee_.Read64(a); });
-        Log("RUNTIME", "HomebrewSession initialized (EE 32MB, IOP 2MB, GS 640x448, SPU2, SIF, Pad)");
+        InstallMmioHooks();
+        Log("RUNTIME", "HomebrewSession initialized (EE 32MB, IOP 2MB, GS 640x448, DMAC MMIO, SPU2, SIF, Pad)");
     }
 
     void ResetAll() {
@@ -125,7 +126,135 @@ public:
         loaded_bytes_ = 0;
         loaded_name_.clear();
         elf_loaded_ = false;
+        d1_madr_ = d1_qwc_ = d1_tadr_ = 0;
+        d2_madr_ = d2_qwc_ = d2_tadr_ = 0;
+        InstallMmioHooks();
         state_ = SessionState::Idle;
+    }
+
+    void InstallMmioHooks() {
+        ee_.SetMmioWriteCallback([this](GuestAddress addr, u64 value, u32 width_bytes) -> bool {
+            const u32 p = addr & 0x1FFFFFFFu;
+            const u32 v32 = static_cast<u32>(value & 0xFFFFFFFFu);
+            // DMAC CH1 (VIF1)
+            if (p == 0x10009010u) { d1_madr_ = v32; return true; }
+            if (p == 0x10009020u) { d1_qwc_ = v32 & 0xFFFFu; return true; }
+            if (p == 0x10009030u) { d1_tadr_ = v32; return true; }
+            if (p == 0x10009000u) {
+                if ((v32 & 0x100u) != 0u) {
+                    const u32 mod = (v32 >> 2) & 0x3u;
+                    if (mod == 0u && d1_qwc_ > 0u) bridge_.SubmitDmaVif1Normal(d1_madr_, d1_qwc_);
+                    else if (mod == 1u) bridge_.SubmitDmaVif1Chain(d1_tadr_);
+                }
+                return true;
+            }
+            // DMAC CH2 (GIF)
+            if (p == 0x1000A010u) { d2_madr_ = v32; return true; }
+            if (p == 0x1000A020u) { d2_qwc_ = v32 & 0xFFFFu; return true; }
+            if (p == 0x1000A030u) { d2_tadr_ = v32; return true; }
+            if (p == 0x1000A000u) {
+                if ((v32 & 0x100u) != 0u) {
+                    const u32 mod = (v32 >> 2) & 0x3u;
+                    if (mod == 0u && d2_qwc_ > 0u) {
+                        bridge_.SubmitDmaGifNormal(d2_madr_, d2_qwc_);
+                        Log("GPU", "DMAC CH2 GIF normal transfer qwc=" + std::to_string(d2_qwc_));
+                    } else if (mod == 1u) {
+                        bridge_.SubmitDmaGifChain(d2_tadr_);
+                        Log("GPU", "DMAC CH2 GIF chain transfer tadr=0x" + ToHex(d2_tadr_));
+                    }
+                }
+                return true;
+            }
+            // GS BGCOLOR privileged register
+            if (p == 0x120000E0u && width_bytes >= 4u) {
+                const u32 r = v32 & 0xFFu;
+                const u32 g = (v32 >> 8) & 0xFFu;
+                const u32 b = (v32 >> 16) & 0xFFu;
+                bridge_.Gs().ClearFramebuffer(0xFF000000u | (b << 16) | (g << 8) | r);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    static std::vector<u8> BuildDemoSpriteElf() {
+        // Real R5900 machine code that writes a valid GIF A+D SPRITE packet to 0x00110000,
+        // clears GS BGCOLOR via 0x120000E0, and kicks DMAC CH2 (0x1000A000) via hardware MMIO.
+        std::vector<u32> code;
+        auto emit_lui = [&](u8 rt, u16 imm) { code.push_back((0x0Fu << 26) | (u32(rt) << 16) | imm); };
+        auto emit_ori = [&](u8 rt, u8 rs, u16 imm) { code.push_back((0x0Du << 26) | (u32(rs) << 21) | (u32(rt) << 16) | imm); };
+        auto emit_sw  = [&](u8 rt, u8 base, i16 off) { code.push_back((0x2Bu << 26) | (u32(base) << 21) | (u32(rt) << 16) | u16(off)); };
+        auto emit_li32 = [&](u8 rt, u32 val) {
+            emit_lui(rt, u16(val >> 16));
+            if ((val & 0xFFFFu) != 0u) emit_ori(rt, rt, u16(val & 0xFFFFu));
+        };
+        auto emit_store32 = [&](u8 addr_reg, i16 off, u32 val) {
+            emit_li32(9, val);
+            emit_sw(9, addr_reg, off);
+        };
+        auto emit_store64 = [&](u8 addr_reg, i16 off, u64 val) {
+            emit_store32(addr_reg, off, u32(val & 0xFFFFFFFFull));
+            emit_store32(addr_reg, i16(off + 4), u32(val >> 32));
+        };
+
+        // 1. Set GS BGCOLOR (0x120000E0) to dark slate #121418
+        emit_li32(8, 0x120000E0u);
+        emit_store32(8, 0, 0x00181412u);
+
+        // 2. Write 9-QWC GIF A+D packet at 0x00110000 drawing 2 overlapping sprites (Amber + Cyan)
+        const u32 pkt_addr = 0x00110000u;
+        emit_li32(8, pkt_addr);
+        auto pack_xyz = [](u32 x, u32 y, u32 z) -> u64 {
+            return (static_cast<u64>(x << 4) & 0xFFFFull) |
+                   ((static_cast<u64>(y << 4) & 0xFFFFull) << 16) |
+                   (static_cast<u64>(z) << 32);
+        };
+        const u64 gif_tag_sprite = 8ull | (1ull << 15) | (1ull << 46) | (6ull << 47) | (1ull << 60);
+        // QWC 0: GIFtag (NLOOP=8, EOP=1, PRE=1, PRIM=SPRITE(6), FLG=PACKED, NREG=1, REGS=A+D(0x0E))
+        emit_store64(8, 0,  gif_tag_sprite);
+        emit_store64(8, 8,  0x0Eull);
+        // Sprite 1: Amber rectangle (120,90)-(340,290)
+        emit_store64(8, 16, 6ull);  emit_store64(8, 24, 0x00ull);
+        emit_store64(8, 32, 0xFF0B9EF5ull); emit_store64(8, 40, 0x01ull);
+        emit_store64(8, 48, pack_xyz(120, 90, 100));  emit_store64(8, 56, 0x05ull);
+        emit_store64(8, 64, pack_xyz(340, 290, 100)); emit_store64(8, 72, 0x05ull);
+        // Sprite 2: Teal rectangle (280,160)-(520,360)
+        emit_store64(8, 80, 6ull);  emit_store64(8, 88, 0x00ull);
+        emit_store64(8, 96, 0xFFB0C94Eull); emit_store64(8, 104, 0x01ull);
+        emit_store64(8, 112, pack_xyz(280, 160, 200)); emit_store64(8, 120, 0x05ull);
+        emit_store64(8, 128, pack_xyz(520, 360, 200)); emit_store64(8, 136, 0x05ull);
+
+        // 3. Kick DMAC CH2 (GIF) via MMIO: MADR=0x00110000, QWC=9, CHCR=0x101 (STR=1, normal)
+        emit_li32(8, 0x1000A000u);
+        emit_store32(8, 0x10, pkt_addr);
+        emit_store32(8, 0x20, 9u);
+        emit_store32(8, 0x00, 0x101u);
+
+        // 4. Return cleanly to sentinel RA
+        code.push_back(0x03E00008u);  // jr $ra
+        code.push_back(0x00000000u);  // nop
+
+        const u32 load_addr = 0x00100000u;
+        const u32 code_off = 0x100u;
+        const u32 code_sz = static_cast<u32>(code.size() * 4u);
+        std::vector<u8> elf(code_off + code_sz, 0);
+        auto put16 = [&](std::size_t off, u16 v) { std::memcpy(elf.data() + off, &v, 2); };
+        auto put32 = [&](std::size_t off, u32 v) { std::memcpy(elf.data() + off, &v, 4); };
+
+        elf[0] = 0x7Fu; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+        elf[4] = 1; elf[5] = 1; elf[6] = 1;
+        put16(16, 2); put16(18, 8); put32(20, 1);
+        put32(24, load_addr); put32(28, 52);
+        put16(40, 52); put16(42, 32); put16(44, 1);
+        put32(52 + 0, 1); put32(52 + 4, code_off); put32(52 + 8, load_addr);
+        put32(52 + 12, load_addr); put32(52 + 16, code_sz); put32(52 + 20, code_sz);
+        put32(52 + 24, 5); put32(52 + 28, 0x10);
+        for (std::size_t i = 0; i < code.size(); ++i) put32(code_off + i * 4u, code[i]);
+        return elf;
+    }
+
+    bool LoadDemoElf() {
+        return LoadElfBuffer(BuildDemoSpriteElf(), "builtin_dmac_gif_demo.elf");
     }
 
     bool ConfigureResolution(u32 w, u32 h, const std::string& aspect_mode) {
@@ -400,7 +529,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.0) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.1) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -481,6 +610,8 @@ private:
     std::size_t loaded_bytes_ = 0;
     u64 instructions_executed_ = 0;
     u64 frames_executed_ = 0;
+    u32 d1_madr_ = 0, d1_qwc_ = 0, d1_tadr_ = 0;
+    u32 d2_madr_ = 0, d2_qwc_ = 0, d2_tadr_ = 0;
     bool elf_loaded_ = false;
 };
 
