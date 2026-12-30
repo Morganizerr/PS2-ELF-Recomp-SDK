@@ -457,7 +457,7 @@ public:
 
     // Executes one real frame of R5900 instructions (no fake loop, no silent NOPs).
     // Returns false if execution halted cleanly or hit an honest unsupported instruction/error.
-    bool StepFrame(std::size_t max_steps = 20000) {
+    bool StepFrame(std::size_t max_steps = 250000) {
         if (state_ != SessionState::Running) return false;
         perf_.BeginFrame();
 
@@ -584,7 +584,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.4) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.5) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -609,7 +609,7 @@ public:
                 << " (hits=" << hotspot_hits_ << "/" << last_frame_steps_
                 << ", raw=0x" << ToHex(hotspot_raw_) << ")\n";
             if (state_ == SessionState::Running && last_frame_steps_ >= 16u &&
-                hotspot_hits_ * 4u >= last_frame_steps_) {
+                hotspot_hits_ * 5u >= last_frame_steps_) {
                 oss << "Stall Hint:           Likely wait/poll loop around 0x" << ToHex(hotspot_pc_) << "\n";
             }
         }

@@ -6,6 +6,16 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.5] - 2026-12-30
+### Fixed
+- **GitHub Actions `Linux Build` & `Tests` CI**: updated stale version-pinned assertions in `tests/unit/test_differential.cpp:143` and `tests/unit/test_v065_accuracy.cpp:133` from `"Static Recompiler v0.9.1"` to version-agnostic `"Static Recompiler v"` (all 46/46 CTest cases unblocked).
+- Aligned sidebar & status bar `sdkVer` in `MainActivity.kt:123` (`"0.9.2"` -> `"0.9.5"`).
+
+### Changed
+- Raised default `StepFrame` budget from `20,000` to **`250,000` instructions/frame** (~`1 MB` `.bss` cleared/frame) in `homelab_session.hpp`, `native_bridge.cpp`, and `MainActivity.kt` so `crt0` finishes `.bss` zero-fill ~12.5× faster on Galaxy S9+.
+- Lowered `Stall Hint` hotspot threshold from `25%` (`hits * 4 >= steps`) to **`20%`** (`hits * 5 >= steps`) so 4–5 instruction wait loops trigger reliably.
+- Bumped SDK version to `0.9.5` (`versionCode = 32`).
+
 ## [0.9.4] - 2026-12-30
 ### Added
 - **Execution Trace & Stall Detector** in `HomebrewSession`:

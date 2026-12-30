@@ -15,7 +15,7 @@ int main() {
     assert(session.DmacWrites() == 3u);
     assert(session.GsWrites() == 1u);
     const std::string demo_status = session.FormatStatusReport();
-    assert(demo_status.find("v0.9.4") != std::string::npos);
+    assert(demo_status.find("Homebrew Lab Status (v") != std::string::npos);
     assert(demo_status.find("MMIO Writes (DMA/GS): 3 / 1") != std::string::npos);
     assert(demo_status.find("Hotspot PC:") != std::string::npos);
     std::cout << "[PASS] Demo ELF MMIO write counters & status v0.9.4 verified (DMA="
