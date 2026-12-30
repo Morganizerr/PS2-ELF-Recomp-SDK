@@ -9,6 +9,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.text.Spanned
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Typeface
@@ -120,35 +121,122 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.9.8"
+    private var sdkVer: String = "0.9.16"
     private var currentFilter: String = ""
 
-    // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
-    private val colorBgEditor = Color.parseColor("#181818")
-    private val colorBgPanel = Color.parseColor("#1F1F1F")
-    private val colorBgControl = Color.parseColor("#252525")
-    private val colorBgPrimaryBtn = Color.parseColor("#323232")
-    private val colorBgStatus = Color.parseColor("#141414")
-    private val colorBorder = Color.parseColor("#2D2D2D")
-    private val colorBorderStrong = Color.parseColor("#3D3D3D")
-    private val colorBorderPrimaryBtn = Color.parseColor("#6E6E6E")
-    private val colorTabIndicator = Color.parseColor("#D4D4D4")
-    private val colorTextPrimary = Color.parseColor("#E6E6E6")
-    private val colorTextBright = Color.parseColor("#F4F4F4")
-    private val colorTextSecondary = Color.parseColor("#9E9E9E")
-    private val colorTextDim = Color.parseColor("#6E6E6E")
-    private val colorLineNum = Color.parseColor("#525252")
-    private val colorCodeDefault = Color.parseColor("#D4D4D4")
+    // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
+    private var isSoftLightTheme: Boolean = false
 
-    // ── Syntax Highlighting Palette (ONLY for code panes) ─────────────────────
-    private val synComment = Color.parseColor("#6A9955")
-    private val synKeyword = Color.parseColor("#C586C0")
-    private val synMnemonic = Color.parseColor("#569CD6")
-    private val synType = Color.parseColor("#4EC9B0")
-    private val synFunction = Color.parseColor("#DCDCAA")
-    private val synString = Color.parseColor("#CE9178")
-    private val synNumber = Color.parseColor("#B5CEA8")
-    private val synAddress = Color.parseColor("#8E8E8E")
+    // ── PS2 Midnight Navy + Soft Slate Light Theme Palette ───────────────────
+    private var colorBgEditor = Color.parseColor("#0D1321")
+    private var colorBgPanel = Color.parseColor("#131B2E")
+    private var colorBgControl = Color.parseColor("#1A2540")
+    private var colorBgPrimaryBtn = Color.parseColor("#1D4ED8")
+    private var colorBgStatus = Color.parseColor("#090E1A")
+    private var colorBorder = Color.parseColor("#24324D")
+    private var colorBorderStrong = Color.parseColor("#33466B")
+    private var colorBorderPrimaryBtn = Color.parseColor("#3B82F6")
+    private var colorTabIndicator = Color.parseColor("#3B82F6")
+    private var colorTextPrimary = Color.parseColor("#E2E8F0")
+    private var colorTextBright = Color.parseColor("#F8FAFC")
+    private var colorTextSecondary = Color.parseColor("#94A3B8")
+    private var colorTextDim = Color.parseColor("#64748B")
+    private var colorLineNum = Color.parseColor("#475569")
+    private var colorCodeDefault = Color.parseColor("#CBD5E1")
+
+    // Semantic status accents (for badges, logs, popups & boot states)
+    private var accentBlue = Color.parseColor("#3B82F6")
+    private var accentCyan = Color.parseColor("#38BDF8")
+    private var accentEmerald = Color.parseColor("#22C55E")
+    private var accentAmber = Color.parseColor("#F59E0B")
+    private var accentCoral = Color.parseColor("#EF4444")
+    private var accentViolet = Color.parseColor("#A78BFA")
+
+    // ── Syntax Highlighting Palette ──────────────────────────────────────────
+    private var synComment = Color.parseColor("#2DD4BF")
+    private var synKeyword = Color.parseColor("#C084FC")
+    private var synMnemonic = Color.parseColor("#A78BFA")
+    private var synType = Color.parseColor("#38BDF8")
+    private var synFunction = Color.parseColor("#60A5FA")
+    private var synString = Color.parseColor("#22C55E")
+    private var synNumber = Color.parseColor("#FBBF24")
+    private var synAddress = Color.parseColor("#8E8E8E")
+
+    private fun applyThemePalette(softLight: Boolean) {
+        isSoftLightTheme = softLight
+        if (softLight) {
+            // Soft Slate Light — muted cool-grey surfaces, zero harsh white glare
+            colorBgEditor = Color.parseColor("#DCE3EC")
+            colorBgPanel = Color.parseColor("#CFD8E4")
+            colorBgControl = Color.parseColor("#C2CDD9")
+            colorBgPrimaryBtn = Color.parseColor("#2563EB")
+            colorBgStatus = Color.parseColor("#C7D2E0")
+            colorBorder = Color.parseColor("#AEBCCE")
+            colorBorderStrong = Color.parseColor("#94A6BC")
+            colorBorderPrimaryBtn = Color.parseColor("#1D4ED8")
+            colorTabIndicator = Color.parseColor("#2563EB")
+            colorTextPrimary = Color.parseColor("#1E293B")
+            colorTextBright = Color.parseColor("#0F172A")
+            colorTextSecondary = Color.parseColor("#475569")
+            colorTextDim = Color.parseColor("#5B6B82")
+            colorLineNum = Color.parseColor("#64748B")
+            colorCodeDefault = Color.parseColor("#1E293B")
+            accentBlue = Color.parseColor("#1D4ED8")
+            accentCyan = Color.parseColor("#0369A1")
+            accentEmerald = Color.parseColor("#15803D")
+            accentAmber = Color.parseColor("#B45309")
+            accentCoral = Color.parseColor("#B91C1C")
+            accentViolet = Color.parseColor("#6D28D9")
+            synComment = Color.parseColor("#0F766E")
+            synKeyword = Color.parseColor("#7E22CE")
+            synMnemonic = Color.parseColor("#6D28D9")
+            synType = Color.parseColor("#0369A1")
+            synFunction = Color.parseColor("#1D4ED8")
+            synString = Color.parseColor("#15803D")
+            synNumber = Color.parseColor("#B45309")
+            synAddress = Color.parseColor("#64748B")
+        } else {
+            // PS2 Midnight Navy + One Dark Pro
+            colorBgEditor = Color.parseColor("#0D1321")
+            colorBgPanel = Color.parseColor("#131B2E")
+            colorBgControl = Color.parseColor("#1A2540")
+            colorBgPrimaryBtn = Color.parseColor("#1D4ED8")
+            colorBgStatus = Color.parseColor("#090E1A")
+            colorBorder = Color.parseColor("#24324D")
+            colorBorderStrong = Color.parseColor("#33466B")
+            colorBorderPrimaryBtn = Color.parseColor("#3B82F6")
+            colorTabIndicator = Color.parseColor("#3B82F6")
+            colorTextPrimary = Color.parseColor("#E2E8F0")
+            colorTextBright = Color.parseColor("#F8FAFC")
+            colorTextSecondary = Color.parseColor("#94A3B8")
+            colorTextDim = Color.parseColor("#64748B")
+            colorLineNum = Color.parseColor("#475569")
+            colorCodeDefault = Color.parseColor("#CBD5E1")
+            accentBlue = Color.parseColor("#3B82F6")
+            accentCyan = Color.parseColor("#38BDF8")
+            accentEmerald = Color.parseColor("#22C55E")
+            accentAmber = Color.parseColor("#F59E0B")
+            accentCoral = Color.parseColor("#EF4444")
+            accentViolet = Color.parseColor("#A78BFA")
+            synComment = Color.parseColor("#2DD4BF")
+            synKeyword = Color.parseColor("#C084FC")
+            synMnemonic = Color.parseColor("#A78BFA")
+            synType = Color.parseColor("#38BDF8")
+            synFunction = Color.parseColor("#60A5FA")
+            synString = Color.parseColor("#22C55E")
+            synNumber = Color.parseColor("#FBBF24")
+            synAddress = Color.parseColor("#8E8E8E")
+        }
+    }
+
+    private fun toggleTheme() {
+        val next = !isSoftLightTheme
+        getSharedPreferences("ps2sdk_prefs", MODE_PRIVATE)
+            .edit()
+            .putBoolean("soft_light_theme", next)
+            .apply()
+        recreate()
+    }
 
     private val regRegex = Regex("\\$[a-z0-9]+")
     private val hexNumRegex = Regex("(?<![A-Za-z_])(?:-?0x[0-9a-fA-F]+|-?\\d+)(?![A-Za-z0-9_])")
@@ -159,6 +247,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("ps2sdk_prefs", MODE_PRIVATE)
+        applyThemePalette(prefs.getBoolean("soft_light_theme", false))
         sdkVer = nativeGetSdkVersion().substringBefore(" ")
 
         val root = LinearLayout(this).apply {
@@ -189,15 +279,7 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        gpuBadgeView = TextView(this).apply {
-            text = "ARM64 • Vulkan"
-            setTextColor(colorTextSecondary)
-            textSize = 10f
-            maxLines = 1
-            background = flatBox(colorBgPanel, colorBorder, dp(2))
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-        }
-        titleBar.addView(gpuBadgeView)
+        // gpuBadgeView moved to bottom status bar (v0.9.16)
         root.addView(titleBar)
 
         // ── 2. Desktop Menu Strip (real PopupMenus) ──────────────────────────
@@ -208,6 +290,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(0), dp(8), dp(4))
         }
         menuStrip.addView(makeMenuAnchor("File") { showFileMenu(it) })
+        menuStrip.addView(makeMenuAnchor("View") { showViewMenu(it) })
         menuStrip.addView(makeMenuAnchor("Build") { showBuildMenu(it) })
         menuStrip.addView(makeMenuAnchor("Tools") { showToolsMenu(it) })
         menuStrip.addView(makeMenuAnchor("Vulkan") { showVulkanMenu(it) })
@@ -226,18 +309,64 @@ class MainActivity : AppCompatActivity() {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val makeCluster = {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = flatBox(colorBgEditor, colorBorder, dp(5))
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+            }
+        }
+        val makeTbSep = {
+            View(this).apply {
+                setBackgroundColor(colorBorderStrong)
+                layoutParams = LinearLayout.LayoutParams(dp(1), dp(20)).apply {
+                    marginStart = dp(7)
+                    marginEnd = dp(7)
+                }
+            }
+        }
+        val makeChip = { label: String, textColor: Int, bgColor: Int, borderColor: Int, onClick: (() -> Unit)? ->
+            TextView(this).apply {
+                text = label
+                setTextColor(textColor)
+                textSize = 10f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                maxLines = 1
+                background = flatBox(bgColor, borderColor, dp(4))
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                if (onClick != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onClick() }
+                }
+            }
+        }
+
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        actionRow.addView(makeToolbarButton("Open ISO/ELF", colorBgControl, colorBorderStrong, colorTextPrimary) { openFilePicker() })
-        actionRow.addView(spacer(dp(6)))
-        actionRow.addView(makeToolbarButton("Extract BOOT2", colorBgControl, colorBorderStrong, colorTextPrimary) { extractBootElfFromSelectedIso() })
-        actionRow.addView(spacer(dp(6)))
-        // Refined dark elevated primary button (no glaring white block)
-        actionRow.addView(makeToolbarButton("Export .cpp", colorBgPrimaryBtn, colorBorderPrimaryBtn, colorTextBright) { exportCpp() })
-        actionRow.addView(spacer(dp(6)))
-        actionRow.addView(makeToolbarButton("Reset", colorBgControl, colorBorderStrong, colorTextSecondary) { resetToDemo() })
+
+        // Cluster 1: File / I/O
+        val ioCluster = makeCluster().apply {
+            addView(makeToolbarButton("Open ISO/ELF", colorBgControl, colorBorderStrong, colorTextPrimary) { openFilePicker() })
+            addView(spacer(dp(4)))
+            addView(makeToolbarButton("Extract BOOT2", colorBgControl, colorBorderStrong, colorTextPrimary) { extractBootElfFromSelectedIso() })
+            addView(spacer(dp(4)))
+            addView(makeToolbarButton("Export .cpp", colorBgPrimaryBtn, colorBorderPrimaryBtn, Color.parseColor("#F8FAFC")) { exportCpp() })
+        }
+        actionRow.addView(ioCluster)
+        actionRow.addView(makeTbSep())
+
+        // Cluster 2: Essential Preview & Lab shortcuts (Reset/controls live inside Lab/Preview)
+        val runCluster = makeCluster().apply {
+            addView(makeToolbarButton("Preview", colorBgControl, accentBlue, accentBlue) { openGamePreviewDialog() })
+            addView(spacer(dp(4)))
+            addView(makeToolbarButton("Lab", colorBgControl, colorBorderStrong, colorTextPrimary) { openHomebrewLabDialog() })
+        }
+        actionRow.addView(runCluster)
+
         actionScroll.addView(actionRow)
         toolbar.addView(actionScroll)
 
@@ -286,8 +415,19 @@ class MainActivity : AppCompatActivity() {
         searchBox.addView(searchInput)
         searchBox.addView(searchClearBtn)
         toolbar.addView(searchBox)
+        toolbar.addView(spacer(dp(6)))
+        toolbar.addView(makeChip(
+            if (isSoftLightTheme) "☀ Soft" else "☾ Navy",
+            if (isSoftLightTheme) accentAmber else accentCyan,
+            colorBgEditor,
+            colorBorderStrong
+        ) { toggleTheme() })
         root.addView(toolbar)
-        root.addView(hDivider())
+        root.addView(View(this).apply {
+            setBackgroundColor(accentBlue)
+            alpha = 0.55f
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
 
         // ── 4. Main Workspace (Explorer Sidebar + Editor Area) ───────────────
         val workspaceRow = LinearLayout(this).apply {
@@ -355,6 +495,13 @@ class MainActivity : AppCompatActivity() {
         railInner.addView(hDivider())
 
         railInner.addView(makeSectionHeader("▾ ENGINE").apply { setPadding(0, dp(10), 0, dp(4)) })
+        railInner.addView(TextView(this).apply {
+            text = "Developer Engine : ReyForge"
+            setTextColor(accentCyan)
+            textSize = 10.2f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(2))
+        })
         railInner.addView(TextView(this).apply {
             text = "Static Recomp v$sdkVer"
             setTextColor(colorTextSecondary)
@@ -471,7 +618,7 @@ class MainActivity : AppCompatActivity() {
         fbPreviewImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            background = flatBox(Color.parseColor("#121418"), colorBorderStrong, dp(2))
+            background = flatBox(Color.parseColor("#0A0F1C"), colorBorderStrong, dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 if (isWideLayout()) dp(380) else LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(210)
@@ -517,6 +664,20 @@ class MainActivity : AppCompatActivity() {
         }
         footer.addView(statusDotView)
         footer.addView(statusTextView)
+        gpuBadgeView = TextView(this).apply {
+            text = "ARM64 • Vulkan"
+            setTextColor(accentEmerald)
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            maxLines = 1
+            background = flatBox(colorBgEditor, colorBorder, dp(3))
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+        }
+        footer.addView(gpuBadgeView)
         if (isWideLayout()) {
             footer.addView(TextView(this).apply {
                 text = "UTF-8  |  LF  |  C++20"
@@ -685,22 +846,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showViewMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, if (isSoftLightTheme) "● Tema: Soft Slate (Terang Lembut)" else "Tema: Soft Slate (Terang Lembut)")
+            menu.add(0, 2, 1, if (!isSoftLightTheme) "● Tema: Midnight Navy (Gelap)" else "Tema: Midnight Navy (Gelap)")
+            setOnMenuItemClickListener { item ->
+                val targetLight = item.itemId == 1
+                if (targetLight != isSoftLightTheme) {
+                    toggleTheme()
+                }
+                true
+            }
+            show()
+        }
+    }
+
     private fun showHelpMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "About PS2 ELF Recomp SDK")
             setOnMenuItemClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("PS2 ELF Recomp SDK v$sdkVer")
-                    .setMessage(
-                        "Static recompilation SDK & ARM64 workbench.\n\n" +
+                val body = TextView(this@MainActivity).apply {
+                    text = colorizeConsoleText(
+                        "Developer Engine : ReyForge\n" +
+                            "Static recompilation SDK & ARM64 workbench.\n\n" +
                             "• Reads local user-owned ISO/BIN/ELF32\n" +
                             "• Zero-copy ISO9660 BOOT2 extraction\n" +
                             "• R5900 / MMI / COP1 / VU0 decode & C++20 export\n" +
                             "• Honest unsupported instruction reporting (no silent NOPs)\n\n" +
                             "Target: arm64-v8a (Android 10 / Samsung DeX)"
                     )
-                    .setPositiveButton("Close", null)
-                    .show()
+                    setTextColor(colorTextPrimary)
+                    textSize = 11.5f
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                showStyledDialog(
+                    title = "PS2 ELF Recomp SDK v$sdkVer",
+                    badge = "REYFORGE",
+                    badgeColor = accentCyan,
+                    body = body
+                )
                 true
             }
             show()
@@ -1074,7 +1259,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadGpuBadgeAsync() {
         worker.execute {
             val badge = nativeGetGpuBadge()
-            runOnUiThread { gpuBadgeView.text = badge }
+            runOnUiThread { gpuBadgeView.text = "● $badge" }
         }
     }
 
@@ -1609,7 +1794,7 @@ class MainActivity : AppCompatActivity() {
         init { System.loadLibrary("ps2sdk_native") }
     }
 
-    // ── Homebrew Lab & Game Preview (v0.9.8) ─────────────────────────────────
+    // ── Homebrew Lab & Game Preview (v0.9.16) ─────────────────────────────────
     private fun mapKeyToPs2Pad(keyCode: Int): Int = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 1 shl 14       // Cross
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 1 shl 13       // Circle
@@ -1633,60 +1818,201 @@ class MainActivity : AppCompatActivity() {
         homelabLoopRunnable = null
     }
 
+    // ── Styled Midnight Navy Popup Builder & Colorizer (v0.9.16) ───────────────
+    private fun colorizeConsoleText(raw: String): CharSequence {
+        val sb = SpannableStringBuilder()
+        raw.lines().forEachIndexed { idx, line ->
+            val start = sb.length
+            sb.append(line)
+            val end = sb.length
+            val col = when {
+                line.contains("[FAIL]") || line.contains("[ERROR]") || line.startsWith("ERROR") || line.contains("Last Error:") -> accentCoral
+                line.contains("[PASS]") || line.contains("ALL ") || line.startsWith("State: RUNNING") || line.contains("Can Run:              YES") -> accentEmerald
+                line.contains("Hotspot PC:") || line.contains("Stall Hint:") || line.contains("[TEST]") || line.contains("[DEBUG]") -> accentAmber
+                line.contains("[GPU]") || line.contains("[MMIO]") || line.contains("MMIO Writes") || line.contains("Current PC:") -> accentCyan
+                line.contains("[ELF]") || line.contains("[SIF]") || line.contains("EE Syscalls") || line.contains("Recent Syscalls") -> accentBlue
+                line.startsWith("===") -> accentViolet
+                else -> colorTextPrimary
+            }
+            if (end > start) {
+                sb.setSpan(ForegroundColorSpan(col), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (idx < raw.lines().size - 1) sb.append('\n')
+        }
+        return sb
+    }
+
+    private fun makeDialogBtn(
+        label: String,
+        bgColor: Int = colorBgControl,
+        borderColor: Int = colorBorderStrong,
+        textColor: Int = colorTextPrimary,
+        onClick: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 11f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(textColor)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = flatBox(bgColor, borderColor, dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(6) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun showStyledDialog(
+        title: String,
+        badge: String,
+        badgeColor: Int,
+        body: View,
+        onCopy: (() -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null,
+        wide: Boolean = false
+    ): AlertDialog {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(colorBgStatus)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            addView(View(this@MainActivity).apply {
+                background = flatBox(badgeColor, badgeColor, dp(2))
+                layoutParams = LinearLayout.LayoutParams(dp(4), dp(16)).apply { rightMargin = dp(10) }
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 13.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                setTextColor(colorTextBright)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = badge
+                textSize = 9.5f
+                typeface = Typeface.MONOSPACE
+                setTextColor(badgeColor)
+                setPadding(dp(7), dp(2), dp(7), dp(2))
+                background = flatBox(colorBgEditor, badgeColor, dp(3))
+            })
+        }
+
+        val divider = View(this).apply {
+            setBackgroundColor(colorBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        }
+        val footerDivider = View(this).apply {
+            setBackgroundColor(colorBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        }
+
+        var dlg: AlertDialog? = null
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setBackgroundColor(colorBgStatus)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            if (onCopy != null) {
+                addView(makeDialogBtn("Copy", colorBgControl, accentCyan, accentCyan) { onCopy() })
+            }
+            addView(makeDialogBtn("Close", colorBgControl, colorBorderStrong, colorTextBright) { dlg?.dismiss() })
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = flatBox(colorBgPanel, colorBorderStrong, dp(6))
+            addView(header)
+            addView(divider)
+            if (wide) {
+                addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            } else {
+                addView(body)
+            }
+            addView(footerDivider)
+            addView(footer)
+        }
+
+        val created = AlertDialog.Builder(this)
+            .setView(card)
+            .create()
+        created.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        if (onDismiss != null) {
+            created.setOnDismissListener { onDismiss() }
+        }
+        dlg = created
+        created.show()
+        if (wide) {
+            val dm = resources.displayMetrics
+            created.window?.setLayout(
+                (dm.widthPixels * 0.94f).toInt(),
+                (dm.heightPixels * 0.90f).toInt()
+            )
+        }
+        return created
+    }
+
     private fun openHomebrewLabDialog() {
         val statusText = TextView(this).apply {
-            text = nativeHomebrewGetStatus()
+            text = colorizeConsoleText(nativeHomebrewGetStatus())
             typeface = Typeface.MONOSPACE
             textSize = 11f
-            setTextColor(colorTextPrimary)
             setBackgroundColor(colorBgEditor)
             setPadding(dp(12), dp(10), dp(12), dp(10))
+            setLineSpacing(dp(2).toFloat(), 1.05f)
         }
-        val scroll = ScrollView(this).apply { addView(statusText) }
+        val scroll = ScrollView(this).apply {
+            background = flatBox(colorBgEditor, colorBorder, dp(4))
+            addView(statusText)
+        }
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(8), dp(8), dp(4))
+            setPadding(dp(0), dp(0), dp(0), dp(10))
         }
-        val runBtn = Button(this).apply {
-            text = "Run Game"
-            isEnabled = nativeHomebrewCanRun()
+        lateinit var runBtn: TextView
+        fun refreshRunState() {
+            val canRun = nativeHomebrewCanRun()
+            runBtn.isEnabled = canRun
+            runBtn.alpha = if (canRun) 1f else 0.45f
         }
-        val loadBtn = Button(this).apply { text = "Active ELF" }
-        val demoBtn = Button(this).apply { text = "Demo ELF" }
-        val stopBtn = Button(this).apply { text = "Stop" }
-        demoBtn.setOnClickListener {
-            statusText.text = nativeHomebrewLoadDemoElf()
-            runBtn.isEnabled = nativeHomebrewCanRun()
-        }
-        val previewBtn = Button(this).apply { text = "Preview" }
-
-        loadBtn.setOnClickListener {
+        val loadBtn = makeDialogBtn("Active ELF", colorBgControl, accentBlue, colorTextBright) {
             if (selectedFilePath.isEmpty()) {
-                statusText.text = "ERROR: Open an ELF or ISO/BIN first from the top toolbar."
+                statusText.text = colorizeConsoleText("ERROR: Open an ELF or ISO/BIN first from the top toolbar.")
             } else {
-                statusText.text = nativeHomebrewLoadElf(selectedFilePath)
-                runBtn.isEnabled = nativeHomebrewCanRun()
+                statusText.text = colorizeConsoleText(nativeHomebrewLoadElf(selectedFilePath))
+                refreshRunState()
             }
         }
-        runBtn.setOnClickListener {
+        val demoBtn = makeDialogBtn("Demo ELF", colorBgControl, accentViolet, accentViolet) {
+            statusText.text = colorizeConsoleText(nativeHomebrewLoadDemoElf())
+            refreshRunState()
+        }
+        runBtn = makeDialogBtn("Run Game", colorBgPrimaryBtn, borderColor = colorBorderPrimaryBtn, textColor = Color.parseColor("#F8FAFC")) {
             if (nativeHomebrewStart()) {
                 homelabRunning = true
                 homelabUserPaused = false
                 Thread {
                     nativeHomebrewStepFrame(100000)
-                    homelabPreviewHandler.post { statusText.text = nativeHomebrewGetStatus() }
+                    homelabPreviewHandler.post { statusText.text = colorizeConsoleText(nativeHomebrewGetStatus()) }
                 }.start()
             } else {
-                statusText.text = nativeHomebrewGetStatus()
+                statusText.text = colorizeConsoleText(nativeHomebrewGetStatus())
             }
         }
-        stopBtn.setOnClickListener {
+        val stopBtn = makeDialogBtn("Stop", colorBgControl, accentCoral, accentCoral) {
             stopHomebrewLoop()
             nativeHomebrewStop()
             homelabRunning = false
-            statusText.text = nativeHomebrewGetStatus()
+            statusText.text = colorizeConsoleText(nativeHomebrewGetStatus())
         }
-        previewBtn.setOnClickListener { openGamePreviewDialog() }
+        val previewBtn = makeDialogBtn("Preview", colorBgControl, accentEmerald, accentEmerald) {
+            openGamePreviewDialog()
+        }
+        refreshRunState()
 
         btnRow.addView(loadBtn)
         btnRow.addView(demoBtn)
@@ -1696,30 +2022,35 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorBgPanel)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             addView(btnRow)
-            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)))
         }
 
-        AlertDialog.Builder(this)
-            .setTitle("Homebrew Lab · Static Recomp Runtime")
-            .setView(root)
-            .setPositiveButton("Close", null)
-            .show()
+        showStyledDialog(
+            title = "Homebrew Lab · Static Recomp Runtime",
+            badge = "EE R5900",
+            badgeColor = accentBlue,
+            body = root,
+            onCopy = { copyToClipboard("Homebrew Lab Status", nativeHomebrewGetStatus()) }
+        )
     }
 
     private fun openGamePreviewDialog() {
         val img = ImageView(this).apply {
-            setBackgroundColor(0xFF101010.toInt())
+            setBackgroundColor(Color.parseColor("#0A0F1C"))
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            background = flatBox(Color.parseColor("#0A0F1C"), colorBorderStrong, dp(4))
         }
         val info = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 10f
-            setTextColor(colorTextSecondary)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            text = "640x448 (4:3) • Real Runtime Output"
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = flatBox(colorBgEditor, colorBorder, dp(4))
+            setLineSpacing(dp(1).toFloat(), 1.1f)
+            text = colorizeConsoleText("640x448 (4:3) • Real Runtime Output")
         }
         val previewBitmap = Bitmap.createBitmap(640, 448, Bitmap.Config.ARGB_8888)
         val renderFrame = {
@@ -1729,11 +2060,15 @@ class MainActivity : AppCompatActivity() {
                 img.setImageBitmap(previewBitmap)
             }
             val lines = nativeHomebrewGetStatus().lines()
-            val pick = listOf("State:", "Current PC:", "Instructions Exec:", "Frames Executed:",
-                              "Measured FPS:", "MMIO Writes", "EE Syscalls", "Hotspot PC:",
-                              "Stall Hint:", "Recent Syscalls", "Last Error:")
-            info.text = lines.filter { l -> pick.any { l.startsWith(it) } }
+            val pick = listOf(
+                "State:", "Current PC:", "Instructions Exec:", "Frames Executed:",
+                "Measured FPS:", "Last Frame Time:", "Process RSS RAM:",
+                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Hotspot PC:",
+                "Stall Hint:", "Recent Syscalls", "Last Error:"
+            )
+            val compact = lines.filter { l -> pick.any { l.startsWith(it) } }
                 .joinToString("\n") { it.replace(Regex("\\s+"), " ").trim() }
+            info.text = colorizeConsoleText(compact.ifEmpty { "IDLE — Press Play or Step" })
         }
         val workerActive = java.util.concurrent.atomic.AtomicBoolean(false)
         val startAutoPlay = {
@@ -1761,150 +2096,245 @@ class MainActivity : AppCompatActivity() {
                 }.apply { isDaemon = true; start() }
             }
         }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        controls.addView(Button(this).apply {
-            text = "Play"
-            setOnClickListener {
-                if (!homelabRunning && nativeHomebrewCanRun()) {
-                    nativeHomebrewStart()
-                    homelabRunning = true
-                }
+        val playBtn = makeDialogBtn("▶ Play", colorBgPrimaryBtn, colorBorderPrimaryBtn, Color.parseColor("#F8FAFC")) {
+            if (!homelabRunning && nativeHomebrewCanRun()) {
+                nativeHomebrewStart()
+                homelabRunning = true
+            }
+            homelabUserPaused = false
+            if (homelabRunning) startAutoPlay()
+            renderFrame()
+        }
+        val pauseBtn = makeDialogBtn("❚❚ Pause", colorBgControl, accentAmber, accentAmber) {
+            homelabUserPaused = true
+            workerActive.set(false)
+            stopHomebrewLoop()
+            nativeHomebrewPause()
+            renderFrame()
+        }
+        val stepBtn = makeDialogBtn("▸| Step", colorBgControl, accentCyan, accentCyan) {
+            workerActive.set(false)
+            stopHomebrewLoop()
+            if (!homelabRunning && nativeHomebrewCanRun()) {
+                nativeHomebrewStart()
+                homelabRunning = true
+            }
+            homelabUserPaused = true
+            Thread {
+                nativeHomebrewStepFrame(100000)
+                homelabPreviewHandler.post { renderFrame() }
+            }.start()
+        }
+        val restartBtn = makeDialogBtn("↻ Restart", colorBgControl, colorBorderStrong, colorTextPrimary) {
+            workerActive.set(false)
+            stopHomebrewLoop()
+            if (nativeHomebrewRestart()) {
+                homelabRunning = true
                 homelabUserPaused = false
-                if (homelabRunning) startAutoPlay()
-                renderFrame()
+                startAutoPlay()
             }
-        })
-        controls.addView(Button(this).apply {
-            text = "Step"
-            setOnClickListener {
-                workerActive.set(false)
-                stopHomebrewLoop()
-                if (!homelabRunning && nativeHomebrewCanRun()) {
-                    nativeHomebrewStart()
-                    homelabRunning = true
-                }
-                homelabUserPaused = true
-                Thread {
-                    nativeHomebrewStepFrame(100000)
-                    homelabPreviewHandler.post { renderFrame() }
-                }.start()
+            renderFrame()
+        }
+        val stopBtn = makeDialogBtn("■ Stop", colorBgControl, accentCoral, accentCoral) {
+            workerActive.set(false)
+            stopHomebrewLoop()
+            nativeHomebrewStop()
+            homelabRunning = false
+            renderFrame()
+        }
+
+        val btnRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+            addView(playBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            addView(pauseBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        }
+        val btnRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+            addView(stepBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            addView(restartBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        }
+        stopBtn.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        val controlsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = flatBox(colorBgEditor, colorBorder, dp(5))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+            addView(TextView(this@MainActivity).apply {
+                text = "Controls"
+                setTextColor(colorTextSecondary)
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(6))
+            })
+            addView(btnRow1)
+            addView(btnRow2)
+            addView(stopBtn)
+        }
+
+        val logScroll = ScrollView(this).apply {
+            background = flatBox(colorBgEditor, colorBorder, dp(4))
+            addView(info)
+        }
+        val logCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = flatBox(colorBgControl, colorBorder, dp(5))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            addView(TextView(this@MainActivity).apply {
+                text = "Live Telemetry & Log"
+                setTextColor(colorTextSecondary)
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(6))
+            })
+            addView(logScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+
+        val sidePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = dp(10)
             }
-        })
-        controls.addView(Button(this).apply {
-            text = "Pause"
-            setOnClickListener {
-                homelabUserPaused = true
-                workerActive.set(false)
-                stopHomebrewLoop()
-                nativeHomebrewPause()
-                renderFrame()
-            }
-        })
-        controls.addView(Button(this).apply {
-            text = "Restart"
-            setOnClickListener {
-                workerActive.set(false)
-                stopHomebrewLoop()
-                if (nativeHomebrewRestart()) {
-                    homelabRunning = true
-                    homelabUserPaused = false
-                    startAutoPlay()
-                }
-                renderFrame()
-            }
-        })
-        controls.addView(Button(this).apply {
-            text = "Stop"
-            setOnClickListener {
-                workerActive.set(false)
-                stopHomebrewLoop()
-                nativeHomebrewStop()
-                homelabRunning = false
-                renderFrame()
-            }
-        })
+            addView(controlsCard)
+            addView(logCard)
+        }
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorBgPanel)
-            addView(info)
-            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
-            addView(controls)
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(img, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.78f))
+            addView(sidePanel)
         }
         renderFrame()
 
-        AlertDialog.Builder(this)
-            .setTitle("Game Preview · Real Execution Output")
-            .setView(root)
-            .setPositiveButton("Close", null)
-            .setOnDismissListener { workerActive.set(false); stopHomebrewLoop() }
-            .show()
+        showStyledDialog(
+            title = "Game Preview · Real Execution Output",
+            badge = "640x448 • 4:3",
+            badgeColor = accentEmerald,
+            body = root,
+            wide = true,
+            onCopy = { copyToClipboard("Game Preview Telemetry", nativeHomebrewGetStatus()) },
+            onDismiss = { workerActive.set(false); stopHomebrewLoop() }
+        )
     }
 
     private fun runHomebrewTestSuiteDialog() {
         val report = nativeHomebrewRunTestSuite()
-        AlertDialog.Builder(this)
-            .setTitle("Homebrew Testing Suite")
-            .setMessage(report)
-            .setNeutralButton("Copy") { _, _ -> copyToClipboard("Homebrew Test Report", report) }
-            .setPositiveButton("Close", null)
-            .show()
+        val view = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 10.5f
+            setBackgroundColor(colorBgEditor)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setLineSpacing(dp(2).toFloat(), 1.08f)
+            text = colorizeConsoleText(report)
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(ScrollView(this@MainActivity).apply {
+                background = flatBox(colorBgEditor, colorBorder, dp(4))
+                addView(view)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(290)))
+        }
+        showStyledDialog(
+            title = "Homebrew Testing Suite",
+            badge = "SELFTEST",
+            badgeColor = accentEmerald,
+            body = body,
+            onCopy = { copyToClipboard("Homebrew Test Report", report) }
+        )
     }
 
     private fun openDebugConsoleDialog() {
         val filterInput = EditText(this).apply {
-            hint = "Filter logs (e.g. ELF, ERROR, GPU, RUNTIME)..."
-            setTextColor(colorTextPrimary)
+            hint = "Filter logs (ELF, ERROR, GPU, RUNTIME, SYSCALL)..."
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(colorTextBright)
             setHintTextColor(colorTextDim)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = flatBox(colorBgEditor, colorBorderStrong, dp(4))
         }
         val logView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 10.5f
-            setTextColor(colorTextPrimary)
             setBackgroundColor(colorBgEditor)
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            text = nativeHomebrewGetDebugLog("").ifEmpty { "(no logs yet)" }
+            setLineSpacing(dp(2).toFloat(), 1.06f)
+            text = colorizeConsoleText(nativeHomebrewGetDebugLog("").ifEmpty { "(no logs yet)" })
         }
-        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        btnRow.addView(Button(this).apply {
-            text = "Apply Filter"
-            setOnClickListener {
-                logView.text = nativeHomebrewGetDebugLog(filterInput.text.toString()).ifEmpty { "(no matching logs)" }
-            }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(0), dp(8), dp(0), dp(8))
+        }
+        btnRow.addView(makeDialogBtn("Apply Filter", colorBgPrimaryBtn, accentBlue, colorTextBright) {
+            val filtered = nativeHomebrewGetDebugLog(filterInput.text.toString()).ifEmpty { "(no matching logs)" }
+            logView.text = colorizeConsoleText(filtered)
         })
-        btnRow.addView(Button(this).apply {
-            text = "Copy"
-            setOnClickListener { copyToClipboard("PS2SDK Debug Console", logView.text.toString()) }
-        })
-        btnRow.addView(Button(this).apply {
-            text = "Clear"
-            setOnClickListener {
-                nativeHomebrewClearLog()
-                logView.text = "(cleared)"
-            }
+        btnRow.addView(makeDialogBtn("Clear", colorBgControl, accentCoral, accentCoral) {
+            nativeHomebrewClearLog()
+            logView.text = colorizeConsoleText("(cleared)")
         })
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(colorBgPanel)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             addView(filterInput)
             addView(btnRow)
-            addView(ScrollView(this@MainActivity).apply { addView(logView) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
+            addView(ScrollView(this@MainActivity).apply {
+                background = flatBox(colorBgEditor, colorBorder, dp(4))
+                addView(logView)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)))
         }
-        AlertDialog.Builder(this)
-            .setTitle("Debug Console")
-            .setView(root)
-            .setPositiveButton("Close", null)
-            .show()
+        showStyledDialog(
+            title = "Debug Console",
+            badge = "LOGS",
+            badgeColor = accentCyan,
+            body = root,
+            onCopy = { copyToClipboard("PS2SDK Debug Console", logView.text.toString()) }
+        )
     }
 
     private fun openPerfMonitorDialog() {
         val report = nativeHomebrewGetPerfReport()
-        AlertDialog.Builder(this)
-            .setTitle("Real Performance Monitor")
-            .setMessage(report)
-            .setNeutralButton("Copy") { _, _ -> copyToClipboard("PS2SDK Perf Report", report) }
-            .setPositiveButton("Close", null)
-            .show()
+        val view = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setBackgroundColor(colorBgEditor)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setLineSpacing(dp(2).toFloat(), 1.1f)
+            text = colorizeConsoleText(report)
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(ScrollView(this@MainActivity).apply {
+                background = flatBox(colorBgEditor, colorBorder, dp(4))
+                addView(view)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(250)))
+        }
+        showStyledDialog(
+            title = "Real Performance Monitor",
+            badge = "METRICS",
+            badgeColor = accentAmber,
+            body = body,
+            onCopy = { copyToClipboard("PS2SDK Perf Report", report) }
+        )
     }
 }

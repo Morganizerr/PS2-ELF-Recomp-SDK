@@ -6,6 +6,62 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.16] - 2026-12-31
+### Fixed
+- **Kotlin compile fix in `openGamePreviewDialog`**: fixed a literal newline inside `joinToString("\n")` and invalid escape in `Regex("\s+")` (verified **0** broken string/char literals across all of `MainActivity.kt`).
+
+### Changed
+- Added **`Last Frame Time`**, **`Process RSS RAM`**, and **`GS Draw Calls`** to the **Live Telemetry & Log** panel alongside `State`, `Current PC`, `Instructions Exec`, `Frames Executed`, `Measured FPS`, `MMIO Writes`, `EE Syscalls`, `Hotspot PC`, `Stall Hint`, and `Recent Syscalls`.
+- Bumped SDK version to `0.9.16` (`versionCode = 43`).
+
+## [0.9.15] - 2026-12-31
+### Changed
+- **Side-by-Side Game Preview Dialog (`~64% / ~36%`)**: reorganized the expanded `94% × 90%` Preview dialog into a two-column widescreen layout:
+  - **Left column**: tall dark `#0A0F1C` `640x448 • 4:3` framebuffer (`FIT_CENTER`, zero stretching).
+  - **Right column**: compact **Controls** card (`▶ Play` / `❚❚ Pause` / `▸| Step` / `↻ Restart` 2×2 grid + full-width `■ Stop`) stacked above a scrolling **Live Telemetry & Log** panel.
+- Bumped SDK version to `0.9.15` (`versionCode = 42`).
+
+## [0.9.14] - 2026-12-31
+### Changed
+- **Expanded Game Preview Dialog (`94% × 90%`)**: added `wide = true` sizing to `showStyledDialog(...)` and changed the `640x448` framebuffer `ImageView` from fixed `dp(245)` to `MATCH_PARENT × 0 (weight=1f)` so the game screen fills available space on both Galaxy S9+ and Samsung DeX.
+- Bumped SDK version to `0.9.14` (`versionCode = 41`).
+
+## [0.9.13] - 2026-12-30
+### Fixed
+- **Kotlin compile fix**: replaced a literal newline inside `sb.append('\n')` in `colorizeConsoleText(...)` with a properly escaped `'\n'` character literal.
+- Kept button text bright white (`#F8FAFC`) on cobalt primary buttons (`Play`, `Run Game`, `Export .cpp`) across both Midnight Navy and Soft Slate themes.
+
+### Changed
+- **Minimal Clean Top Toolbar**: kept only the essential clusters — **File** (`Open ISO/ELF`, `Extract BOOT2`, `Export .cpp`) and **Runtime** (`Preview`, `Lab`) on the left, **`Search symbols...`** and the **`☀ Soft` / `☾ Navy`** pill toggle on the right (no `ReyForge`, `Reset`, or GPU chip crowding the top bar).
+- **Moved GPU Badge to Bottom Status Bar**: `● Mali-G72 • Vulkan` now sits cleanly in the bottom footer bar alongside version/status info.
+- **Focused Game Preview Control Bar**: wrapped `▶ Play`, `❚❚ Pause`, `▸| Step`, `↻ Restart`, and right-aligned `■ Stop` in a single bordered pill bar inside the Preview dialog.
+- Bumped SDK version to `0.9.13` (`versionCode = 40`).
+
+## [0.9.12] - 2026-12-30
+### Changed
+- **Grouped Pill Toolbar Redesign**: organized the top toolbar into bordered pill clusters separated by hairline dividers — **I/O** (`Open ISO/ELF`, `Extract BOOT2`, `Export .cpp`), **Runtime** (`Preview`, `Lab`, `Reset`), quick **Theme Toggle pill** (`☀ Soft` / `☾ Navy`), and **`EE R5900`** chip (no `ReyForge` chip in the toolbar), underlined with a subtle cobalt accent hairline.
+- Works seamlessly in both **Midnight Navy** (dark) and **Soft Slate** (light) themes.
+- Bumped SDK version to `0.9.12` (`versionCode = 39`).
+
+## [0.9.11] - 2026-12-30
+### Added
+- **Soft Slate Light Theme** (terang lembut / anti-silau): palet slate-grey lembut (`#DCE3EC` editor, `#CFD8E4` panel, `#C2CDD9` kontrol, `#C7D2E0` status bar, `#1E293B` teks) dengan kontras syntax highlighting & aksen status yang disesuaikan.
+- Menu **`View`** di menu bar untuk berganti antara **Midnight Navy (Gelap)** dan **Soft Slate (Terang Lembut)**, tersimpan otomatis via `SharedPreferences`.
+- Bumped SDK version to `0.9.11` (`versionCode = 38`).
+
+## [0.9.10] - 2026-12-30
+### Added
+- **Developer Engine : ReyForge** branding added to the left sidebar `ENGINE` section, wide-layout status footer, and the styled **About** card dialog.
+- Upgraded the **About PS2 ELF Recomp SDK** popup to use the custom midnight-navy `showStyledDialog` card with a `REYFORGE` badge.
+- Bumped SDK version to `0.9.10` (`versionCode = 37`).
+
+## [0.9.9] - 2026-12-30
+### Changed
+- **PS2 Midnight Navy + One Dark Pro UI Theme**: upgraded the Android IDE workbench palette from monochrome dark grey to midnight navy (`#0D1321` editor, `#131B2E` panel, `#1A2540` control, `#1D4ED8` primary action, `#090E1A` status bar, `#24324D`/`#33466B` borders) with sapphire (`#3B82F6`), cyan (`#38BDF8`), emerald (`#22C55E`), amber (`#F59E0B`/`#FBBF24`), violet (`#A78BFA`), teal (`#2DD4BF`), and coral (`#EF4444`) accents.
+- **Styled Custom Card Popup Dialogs**: replaced all 5 plain Android popups (`openHomebrewLabDialog`, `openGamePreviewDialog`, `runHomebrewTestSuiteDialog`, `openDebugConsoleDialog`, `openPerfMonitorDialog`) with custom midnight-navy card dialogs featuring accent header strips, status badges (`EE R5900`, `640x448`, `SELFTEST`, `LOGS`, `METRICS`), flat bordered action buttons, `Copy` buttons, color-coded console/log text, and proper `onDismiss` loop cleanup.
+- Embedded GS preview frame backdrop updated to `#0A0F1C`.
+- Bumped SDK version to `0.9.9` (`versionCode = 36`).
+
 ## [0.9.8] - 2026-12-30
 ### Fixed
 - **SIF boot-ready handshake (`sceSifGetReg` `0x7A`)**: seeded default PS2 EE/IOP BIOS registers in `EeSyscallDispatcher::Reset()` (and constructor):
