@@ -1,0 +1,215 @@
+#pragma once
+
+#include "ps2sdk/dma/dma_controller.hpp"
+#include "ps2sdk/gif/gif_packet.hpp"
+#include "ps2sdk/gs/gs_state.hpp"
+#include "ps2sdk/types.hpp"
+#include "ps2sdk/vif/vif_packet.hpp"
+#include "ps2sdk/vu1/vu1_runtime.hpp"
+
+#include <cstring>
+#include <functional>
+#include <span>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace ps2sdk::gs {
+
+struct GraphicsBridgeStats {
+    u64 dma_vif1_qwords = 0;
+    u64 dma_gif_qwords = 0;
+    u64 vif1_commands = 0;
+    u64 vif1_direct_words = 0;
+    u64 vu1_mpg_uploads = 0;
+    u64 vu1_mscal_runs = 0;
+    u64 path1_xgkick_packets = 0;
+    u64 path2_direct_packets = 0;
+    u64 path3_gif_packets = 0;
+    u64 gif_tags_decoded = 0;
+    u64 gif_reg_writes = 0;
+    u64 gif_image_qwords = 0;
+    u64 frames_presented = 0;
+    u64 last_present_checksum = 0;
+};
+
+/**
+ * End-to-end PS2 graphics pipeline bridge:
+ *   EE RAM -> DMAC (CH1 VIF1 / CH2 GIF) -> VIF1 (MPG/MSCAL/DIRECT) -> VU1 (XGKICK PATH1)
+ *          -> GIF (PACKED / REGLIST / IMAGE) -> GS (RGBA32 framebuffer + Z/alpha/scissor)
+ *          -> Vulkan staging frame present callback.
+ */
+class GraphicsBridge {
+public:
+    using Read32Callback = std::function<u32(GuestAddress addr)>;
+    using Read64Callback = std::function<u64(GuestAddress addr)>;
+    using PresentCallback = std::function<void(std::span<const u32> rgba, u32 width, u32 height)>;
+
+    GraphicsBridge() = default;
+
+    void Init(u32 width, u32 height, Read32Callback read32, Read64Callback read64) {
+        read32_ = std::move(read32);
+        read64_ = std::move(read64);
+        gs_.ConfigureFramebuffer(width, height);
+        vu1_.Reset();
+        vif1_ = vif::VifState{};
+        stats_ = GraphicsBridgeStats{};
+
+        // PATH1: VU1 XGKICK -> GIF -> GS
+        vu1_.SetXgkickCallback([this](std::span<const u8> gif_bytes) {
+            ++stats_.path1_xgkick_packets;
+            SubmitGifBytes(gif_bytes);
+        });
+
+        // PATH2: DMAC CH1 (VIF1) -> VIF1 decoder -> VU1 MPG/MSCAL & DIRECT -> GIF -> GS
+        dmac_.SetCallback(dma::DmaChannelId::Vif1, [this](dma::DmaChannelId, GuestAddress madr, u32 qwc) {
+            stats_.dma_vif1_qwords += qwc;
+            if (!read32_ || qwc == 0) return;
+            const std::size_t word_count = static_cast<std::size_t>(qwc) * 4u;
+            std::vector<u32> words(word_count);
+            for (std::size_t i = 0; i < word_count; ++i) {
+                words[i] = read32_(madr + static_cast<GuestAddress>(i * 4u));
+            }
+            const auto prev_cmds = vif1_.commands_processed;
+            vif::VifPacketDecoder::DecodeWords(
+                words,
+                vif1_,
+                [this](u32 byte_offset, std::span<const u32> code_words) {
+                    ++stats_.vu1_mpg_uploads;
+                    vu1_.UploadMicrocode(byte_offset, code_words);
+                },
+                [this](u32 start_byte_offset) {
+                    ++stats_.vu1_mscal_runs;
+                    vu1_.SetItops(vif1_.itop);
+                    vu1_.LatchVif1Registers();
+                    if (start_byte_offset != 0xFFFFFFFFu) {
+                        vu1_.ExecuteMscal(start_byte_offset);
+                    }
+                },
+                [this](std::span<const u32> gif_words) {
+                    ++stats_.path2_direct_packets;
+                    stats_.vif1_direct_words += gif_words.size();
+                    SubmitGifWordsU32(gif_words);
+                });
+            stats_.vif1_commands += (vif1_.commands_processed - prev_cmds);
+        });
+
+        // PATH3: DMAC CH2 (GIF) -> GIF -> GS
+        dmac_.SetCallback(dma::DmaChannelId::Gif, [this](dma::DmaChannelId, GuestAddress madr, u32 qwc) {
+            stats_.dma_gif_qwords += qwc;
+            if (!read64_ || qwc == 0) return;
+            ++stats_.path3_gif_packets;
+            const std::size_t u64_count = static_cast<std::size_t>(qwc) * 2u;
+            std::vector<u64> qwords(u64_count);
+            for (std::size_t i = 0; i < u64_count; ++i) {
+                qwords[i] = read64_(madr + static_cast<GuestAddress>(i * 8u));
+            }
+            SubmitGifQwordsU64(qwords);
+        });
+    }
+
+    void SetPresentCallback(PresentCallback cb) { present_cb_ = std::move(cb); }
+
+    bool SubmitDmaVif1Normal(GuestAddress madr, u32 qwc) {
+        return dmac_.TriggerNormalTransfer(dma::DmaChannelId::Vif1, madr, qwc);
+    }
+
+    bool SubmitDmaVif1Chain(GuestAddress tadr, std::size_t max_tags = 1024) {
+        return dmac_.TriggerChainTransfer(dma::DmaChannelId::Vif1, tadr, read64_, max_tags);
+    }
+
+    bool SubmitDmaGifNormal(GuestAddress madr, u32 qwc) {
+        return dmac_.TriggerNormalTransfer(dma::DmaChannelId::Gif, madr, qwc);
+    }
+
+    bool SubmitDmaGifChain(GuestAddress tadr, std::size_t max_tags = 1024) {
+        return dmac_.TriggerChainTransfer(dma::DmaChannelId::Gif, tadr, read64_, max_tags);
+    }
+
+    gif::GifDecodeStats SubmitGifQwordsU64(std::span<const u64> qwords_u64) {
+        const auto s = gif::GifPacketDecoder::DecodeStream(
+            qwords_u64,
+            [this](u8 reg, u64 value) {
+                gs_.WriteReg(reg, value);
+            },
+            [this](u64 /*lo*/, u64 /*hi*/) {
+                // IMAGE payload accounted in GifDecodeStats; texture upload hook ready for Vulkan staging.
+            });
+        stats_.gif_tags_decoded += s.tags_decoded;
+        stats_.gif_reg_writes += s.reg_writes_emitted;
+        stats_.gif_image_qwords += s.image_qwords;
+        return s;
+    }
+
+    gif::GifDecodeStats SubmitGifWordsU32(std::span<const u32> words_u32) {
+        const std::size_t n_u64 = words_u32.size() / 2u;
+        std::vector<u64> qwords(n_u64);
+        for (std::size_t i = 0; i < n_u64; ++i) {
+            const u64 lo = words_u32[i * 2u];
+            const u64 hi = words_u32[i * 2u + 1u];
+            qwords[i] = lo | (hi << 32);
+        }
+        return SubmitGifQwordsU64(qwords);
+    }
+
+    gif::GifDecodeStats SubmitGifBytes(std::span<const u8> bytes) {
+        const std::size_t n_u64 = bytes.size() / 8u;
+        std::vector<u64> qwords(n_u64);
+        if (n_u64 > 0) {
+            std::memcpy(qwords.data(), bytes.data(), n_u64 * sizeof(u64));
+        }
+        return SubmitGifQwordsU64(qwords);
+    }
+
+    void PresentFrame() {
+        u64 hash = 14695981039346656037ull;
+        const std::size_t step = gs_.framebuffer.size() > 2048 ? (gs_.framebuffer.size() / 2048) : 1;
+        for (std::size_t i = 0; i < gs_.framebuffer.size(); i += step) {
+            hash ^= static_cast<u64>(gs_.framebuffer[i]);
+            hash *= 1099511628211ull;
+        }
+        stats_.last_present_checksum = hash;
+        ++stats_.frames_presented;
+        if (present_cb_) {
+            present_cb_(gs_.framebuffer, gs_.fb_width, gs_.fb_height);
+        }
+    }
+
+    [[nodiscard]] std::span<const u32> FramebufferRgba() const noexcept { return gs_.framebuffer; }
+    [[nodiscard]] const GsState& Gs() const noexcept { return gs_; }
+    [[nodiscard]] GsState& Gs() noexcept { return gs_; }
+    [[nodiscard]] vu1::Vu1Runtime& Vu1() noexcept { return vu1_; }
+    [[nodiscard]] const vif::VifState& Vif1State() const noexcept { return vif1_; }
+    [[nodiscard]] const GraphicsBridgeStats& Stats() const noexcept { return stats_; }
+
+    [[nodiscard]] std::string FormatTelemetryReport() const {
+        std::ostringstream oss;
+        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.0) ===\n"
+            << "Framebuffer:          " << gs_.fb_width << "x" << gs_.fb_height << " (RGBA32)\n"
+            << "DMA CH1 (VIF1) QWC:   " << stats_.dma_vif1_qwords << "\n"
+            << "DMA CH2 (GIF) QWC:    " << stats_.dma_gif_qwords << "\n"
+            << "VIF1 Commands:        " << stats_.vif1_commands << "\n"
+            << "VIF1 DIRECT Words:    " << stats_.vif1_direct_words << "\n"
+            << "VU1 MPG / MSCAL:      " << stats_.vu1_mpg_uploads << " / " << stats_.vu1_mscal_runs << "\n"
+            << "GIF Paths (P1/P2/P3): " << stats_.path1_xgkick_packets << " / "
+            << stats_.path2_direct_packets << " / " << stats_.path3_gif_packets << "\n"
+            << "GIF Tags / RegWrites: " << stats_.gif_tags_decoded << " / " << stats_.gif_reg_writes << "\n"
+            << "GIF IMAGE QWC:        " << stats_.gif_image_qwords << "\n"
+            << "GS Draw Calls:        " << gs_.draw_calls << "\n"
+            << "GS Pixels Written:    " << gs_.pixels_written << "\n"
+            << "Frames Presented:     " << stats_.frames_presented << "\n";
+        return oss.str();
+    }
+
+private:
+    Read32Callback read32_;
+    Read64Callback read64_;
+    PresentCallback present_cb_;
+    dma::DmaController dmac_{};
+    vif::VifState vif1_{};
+    vu1::Vu1Runtime vu1_{};
+    GsState gs_{};
+    GraphicsBridgeStats stats_{};
+};
+
+}  // namespace ps2sdk::gs

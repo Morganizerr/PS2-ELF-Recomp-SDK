@@ -5,6 +5,7 @@
 #include "ps2sdk/ee/ee_runtime.hpp"
 #include "ps2sdk/elf/elf_analyzer.hpp"
 #include "ps2sdk/elf/iso_extractor.hpp"
+#include "ps2sdk/gs/graphics_bridge.hpp"
 #include "ps2sdk/logger.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
 #include "ps2sdk/profiler/perf_metrics.hpp"
@@ -273,7 +274,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.7.3) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.8.0) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -395,8 +396,8 @@ std::string FormatUnsupported(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.7.3 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.7.3 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.0 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.8.0 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -430,7 +431,31 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     const auto s = tracker.Compute(32ull * 1024ull * 1024ull, 0, false);
 
     std::ostringstream oss;
+    // Live v0.8.0 DMAC -> VIF1 -> VU1 XGKICK -> GIF -> GS(640x448) -> Vulkan staging self-check
+    ps2sdk::ee::EeRuntime demo_ee;
+    ps2sdk::gs::GraphicsBridge bridge;
+    bridge.Init(
+        640, 448,
+        [&](ps2sdk::GuestAddress a) { return demo_ee.Read32(a); },
+        [&](ps2sdk::GuestAddress a) { return demo_ee.Read64(a); });
+    const ps2sdk::GuestAddress tadr = 0x00010000u;
+    const ps2sdk::u64 dma_end = 4ull | (7ull << 28);
+    const ps2sdk::u64 gif_tag = 3ull | (1ull << 15) | (1ull << 46) | (6ull << 47) | (1ull << 60);
+    demo_ee.Write64(tadr + 0, dma_end);
+    demo_ee.Write64(tadr + 8, 0);
+    demo_ee.Write64(tadr + 16, gif_tag);
+    demo_ee.Write64(tadr + 24, 0x0Eull);
+    demo_ee.Write64(tadr + 32, 0xFF00A0E5ull);
+    demo_ee.Write64(tadr + 40, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Rgbaq));
+    demo_ee.Write64(tadr + 48, (16ull << 4) | ((16ull << 4) << 16));
+    demo_ee.Write64(tadr + 56, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    demo_ee.Write64(tadr + 64, (23ull << 4) | ((23ull << 4) << 16));
+    demo_ee.Write64(tadr + 72, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
+    bridge.SubmitDmaGifChain(tadr);
+    bridge.PresentFrame();
+
     oss << ps2sdk::vulkan::ProbeVulkanCapabilities() << "\n"
+        << bridge.FormatTelemetryReport() << "\n"
         << "=== Profiler Telemetry (Synthetic Baseline) ===\n"
         << "Average FPS:      " << s.average_fps << "\n"
         << "1% Low FPS:       " << s.one_percent_low_fps << "\n"

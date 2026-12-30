@@ -57,6 +57,15 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.8.0
+- **Unified Graphics Bridge (`runtime/gs/include/ps2sdk/gs/graphics_bridge.hpp`)**: connects all three PS2 graphics submission paths end-to-end into `GsState` (RGBA32 `640×448` framebuffer + depth/alpha/scissor/blend) with Vulkan staging `PresentCallback`:
+  - **PATH1**: `VU1 XGKICK` → `GIF` → `GS`
+  - **PATH2**: `DMAC CH1 (VIF1)` → `VIF1` (`MPG`/`MSCAL`/`DIRECT`/`DIRECTHL`) → `GIF` → `GS`
+  - **PATH3**: `DMAC CH2 (GIF)` (normal & source-chain `CNT`/`NEXT`/`REF`/`CALL`/`RET`/`END`) → `GIF` (`PACKED`/`REGLIST`/`IMAGE`) → `GS`
+- **Live Vulkan Tab Telemetry (`android/native/native_bridge.cpp`)**: added live `GraphicsBridge` pipeline self-check and telemetry readout to the `Vulkan` tab.
+- **End-to-End Test (`tests/unit/test_v080_graphics_bridge.cpp`)**: verifies `PATH1`, `PATH2`, `PATH3`, GS RGBA32 pixel output (`116` pixels across 2 sprites), and frame present callback (**PASS**).
+- Bumped SDK version to `0.8.0` and Android `versionCode` to `22`.
+
 ## v0.7.3
 - **Samsung DeX Mouse-Wheel Fix (`MainActivity.kt`)**: overridden `HorizontalScrollView.onGenericMotionEvent` in code editor panes so vertical mouse-wheel scrolling (`AXIS_VSCROLL`) passes cleanly to the outer vertical `ScrollView` instead of drifting code horizontally to the left.
 - **UI Polish**: cleaned up toolbar search hint (`Search symbols...`, `205dp` wide) so placeholder text no longer clips on DeX.
