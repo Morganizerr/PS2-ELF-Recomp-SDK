@@ -306,6 +306,15 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         } else if ((d.rs & 0x10u) != 0 && funct == 0x2Fu) {
             d.opcode = Opcode::Vmin;
             d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct <= 0x03u) {
+            d.opcode = Opcode::VaddBc;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct >= 0x04u && funct <= 0x07u) {
+            d.opcode = Opcode::VsubBc;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct >= 0x18u && funct <= 0x1Bu) {
+            d.opcode = Opcode::VmulBc;
+            d.is_supported = true;
         } else {
             d.opcode = Opcode::Cop2Macro;
             d.is_supported = false;
@@ -624,6 +633,9 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Vmul:    return "vmul";
         case Opcode::Vmax:    return "vmax";
         case Opcode::Vmin:    return "vmin";
+        case Opcode::VaddBc:  return "vadd_bc";
+        case Opcode::VsubBc:  return "vsub_bc";
+        case Opcode::VmulBc:  return "vmul_bc";
         case Opcode::Paddb:   o << "paddb " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddh:   o << "paddh " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Paddw:   o << "paddw " << rd << ", " << rs << ", " << rt; break;

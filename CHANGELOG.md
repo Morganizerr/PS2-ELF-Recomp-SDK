@@ -57,6 +57,12 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.8.3
+- **GS Textured Sprite Sampling from VRAM Staging (`runtime/gs/include/ps2sdk/gs/graphics_bridge.hpp`)**: added `SampleVramRgba32` and `DrawTexturedSpriteFromVram` to render nearest-neighbor RGBA32 textures uploaded via `GIF IMAGE` onto the `640×448` framebuffer (updated telemetry header to `v0.8.3` with `GS Draw / TexSprites`).
+- **Live Textured Checkerboard Preview (`android/native/native_bridge.cpp`, `MainActivity.kt`)**: uploads an 8×8 RGBA32 checkerboard texture (`16` QWC / `256 B`) via `GIF IMAGE` and renders a textured sprite alongside `PATH1/PATH2/PATH3` inside the `Vulkan` tab.
+- **R5900 COP2 / VU0 Broadcast Vector Ops (`VADDx/y/z/w`, `VSUBx/y/z/w`, `VMULx/y/z/w`)**: added decoding, disassembly, C++20 translation, and `EeRuntime::ExecVu0MacroBc` IEEE-754 broadcast lane-masked execution (`VF00` hardwired), resolving `0x4b0318c1` (`vaddy.x`) seen in *Harvest Moon - Save the Homeland*.
+- Bumped SDK version to `0.8.3` and Android `versionCode` to `25`.
+
 ## v0.8.2
 - **GIF `IMAGE` VRAM Staging (`runtime/gs/include/ps2sdk/gs/graphics_bridge.hpp`)**: stores decoded `IMAGE` quadwords into a bounded staging buffer (capped at 1 MB) and tracks `vram_bytes_uploaded` in telemetry (updated report header to `v0.8.2`).
 - **Live `VU1 MPG/MSCAL` + `GIF IMAGE` Self-Check (`android/native/native_bridge.cpp`)**: the Android `Vulkan` tab now exercises `MPG` microcode upload, `MSCAL` execution (`VADD.xyzw vf3, vf1, vf2`), and a 4-QWC `GIF IMAGE` VRAM upload (`64 B`) alongside `PATH1/PATH2/PATH3` rendering.

@@ -185,6 +185,7 @@ public:
     void ExecLqc2(u8 ft, GuestAddress addr) noexcept;
     void ExecSqc2(u8 ft, GuestAddress addr) noexcept;
     void ExecVu0MacroVec(u8 fd, u8 fs, u8 ft, u8 dest, u8 op) noexcept;
+    void ExecVu0MacroBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
 
     // R5900 MMI 128-bit integer ops
     void ExecMmiPaddb(u8 rd, u8 rs, u8 rt) noexcept;

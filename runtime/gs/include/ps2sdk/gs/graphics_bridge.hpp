@@ -30,6 +30,7 @@ struct GraphicsBridgeStats {
     u64 gif_reg_writes = 0;
     u64 gif_image_qwords = 0;
     u64 vram_bytes_uploaded = 0;
+    u64 textured_sprites = 0;
     u64 frames_presented = 0;
     u64 last_present_checksum = 0;
 };
@@ -171,6 +172,37 @@ public:
         return SubmitGifQwordsU64(qwords);
     }
 
+    [[nodiscard]] u32 SampleVramRgba32(u32 tex_w, u32 tex_h, u32 tx, u32 ty, std::size_t base_byte_offset = 0) const noexcept {
+        if (tex_w == 0 || tex_h == 0) return 0xFF000000u;
+        const u32 cx = tx % tex_w;
+        const u32 cy = ty % tex_h;
+        const std::size_t off = base_byte_offset + (static_cast<std::size_t>(cy) * tex_w + cx) * 4u;
+        if (off + 4u > vram_staging_.size()) return 0xFF000000u;
+        u32 rgba = 0;
+        std::memcpy(&rgba, vram_staging_.data() + off, 4u);
+        return rgba;
+    }
+
+    void DrawTexturedSpriteFromVram(
+        i32 x0, i32 y0, i32 x1, i32 y1,
+        u32 tex_w, u32 tex_h,
+        std::size_t base_byte_offset = 0,
+        u32 z = 400) noexcept {
+        if (tex_w == 0 || tex_h == 0 || x1 < x0 || y1 < y0) return;
+        const i32 w = x1 - x0 + 1;
+        const i32 h = y1 - y0 + 1;
+        for (i32 py = y0; py <= y1; ++py) {
+            const u32 ty = static_cast<u32>(((py - y0) * static_cast<i32>(tex_h)) / h);
+            for (i32 px = x0; px <= x1; ++px) {
+                const u32 tx = static_cast<u32>(((px - x0) * static_cast<i32>(tex_w)) / w);
+                const u32 rgba = SampleVramRgba32(tex_w, tex_h, tx, ty, base_byte_offset);
+                gs_.PlotPixel(px, py, rgba, z);
+            }
+        }
+        ++gs_.draw_calls;
+        ++stats_.textured_sprites;
+    }
+
     void PresentFrame() {
         u64 hash = 14695981039346656037ull;
         const std::size_t step = gs_.framebuffer.size() > 2048 ? (gs_.framebuffer.size() / 2048) : 1;
@@ -195,7 +227,7 @@ public:
 
     [[nodiscard]] std::string FormatTelemetryReport() const {
         std::ostringstream oss;
-        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.2) ===\n"
+        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.3) ===\n"
             << "Framebuffer:          " << gs_.fb_width << "x" << gs_.fb_height << " (RGBA32)\n"
             << "DMA CH1 (VIF1) QWC:   " << stats_.dma_vif1_qwords << "\n"
             << "DMA CH2 (GIF) QWC:    " << stats_.dma_gif_qwords << "\n"
@@ -206,7 +238,7 @@ public:
             << stats_.path2_direct_packets << " / " << stats_.path3_gif_packets << "\n"
             << "GIF Tags / RegWrites: " << stats_.gif_tags_decoded << " / " << stats_.gif_reg_writes << "\n"
             << "GIF IMAGE QWC / VRAM: " << stats_.gif_image_qwords << " (" << stats_.vram_bytes_uploaded << " B)\n"
-            << "GS Draw Calls:        " << gs_.draw_calls << "\n"
+            << "GS Draw / TexSprites: " << gs_.draw_calls << " / " << stats_.textured_sprites << "\n"
             << "GS Pixels Written:    " << gs_.pixels_written << "\n"
             << "Frames Presented:     " << stats_.frames_presented << "\n";
         return oss.str();
