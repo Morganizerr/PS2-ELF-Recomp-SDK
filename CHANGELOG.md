@@ -1,3 +1,11 @@
+## v0.9.2 (2026-12-30) — PS2Recomp Reference Integration (EE Syscalls, Swizzled GS VRAM, SCE Symbols)
+- **EE Kernel `SYSCALL` Dispatcher** (`runtime/homelab/include/ps2sdk/homelab/ee_syscalls.hpp`): integrated into `HomebrewSession` via `EeRuntime::SetSyscallHandler`. Implements core documented PS2 EE kernel syscalls (`ResetEE=0x01`, `SetGsCrt=0x02`, `Exit=0x04`, `INTC/DMAC` handlers & masks `0x10..0x17`, threads `0x20..0x2F`, `InitMainThread=0x3C`, `InitHeap=0x3D`, `EndOfHeap=0x3E`, semaphores `0x40..0x45`, cache `0x61/0x62/0x64`, `GsGetIMR/GsPutIMR=0x70/0x71`, `SetVSyncFlag=0x73`, SIF `0x76..0x7A`, `GetMemorySize=0x7F`, `InitTLB=0x82`, `SetMemoryMode=0x85`, and negative interrupt-safe IDs). Unknown syscalls are logged honestly as unhandled without silent NOPs.
+- **4 MB Swizzled GS VRAM** (`runtime/gs/include/ps2sdk/gs/gs_swizzled_vram.hpp`): clean C++20 implementation of documented PS2 GS page/block/column swizzling for `PSMCT32`, `PSMCT16`/`16S`, `PSMZ16`/`16S`, `PSMT8`, and `PSMT4` with bounds-safe read/write helpers.
+- **SCE Library Symbol Recognizer** (`compiler/analysis/include/ps2sdk/analysis/sce_symbols.hpp`): compact constexpr lookup and prefix classifier for `crt0`, `libkernl`, `libgraph`, `libdma`, `libsif`, `libcdvd`, `libpad`, `libspu2`, and `libipu` (keeps APK lean with zero raw multi-MB JSON dump).
+- **Third-Party Attribution** (`docs/THIRD_PARTY_NOTICES.md`): documents `ran-j/ps2recomp` (GPL-3.0) reference cross-checks while keeping `PS2-ELF-Recomp-SDK` MIT-licensed.
+- **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
+- Bumped version to `0.9.2` (`versionCode = 29`).
+
 ## [0.9.1] - 2026-12-30
 ### Added
 - **DMAC / GS MMIO Hooks (`HomebrewSession`)**: Wired `EeRuntime::SetMmioWriteCallback` for `DMAC CH1 (0x10009000..0x10009030)`, `DMAC CH2 (0x1000A000..0x1000A030)`, and `GS BGCOLOR (0x120000E0)` straight into `GraphicsBridge`.

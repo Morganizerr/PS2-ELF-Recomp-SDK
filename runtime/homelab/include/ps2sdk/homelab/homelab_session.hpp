@@ -3,6 +3,7 @@
 #include "ps2sdk/ee/ee_runtime.hpp"
 #include "ps2sdk/elf/elf_analyzer.hpp"
 #include "ps2sdk/gs/graphics_bridge.hpp"
+#include "ps2sdk/homelab/ee_syscalls.hpp"
 #include "ps2sdk/homelab/perf_monitor.hpp"
 #include "ps2sdk/iop/iop_runtime.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
@@ -102,6 +103,7 @@ public:
             [this](GuestAddress a) { return ee_.Read32(a); },
             [this](GuestAddress a) { return ee_.Read64(a); });
         InstallMmioHooks();
+        InstallSyscallHook();
         Log("RUNTIME", "HomebrewSession initialized (EE 32MB, IOP 2MB, GS 640x448, DMAC MMIO, SPU2, SIF, Pad)");
     }
 
@@ -128,7 +130,9 @@ public:
         elf_loaded_ = false;
         d1_madr_ = d1_qwc_ = d1_tadr_ = 0;
         d2_madr_ = d2_qwc_ = d2_tadr_ = 0;
+        syscalls_.Reset();
         InstallMmioHooks();
+        InstallSyscallHook();
         state_ = SessionState::Idle;
     }
 
@@ -174,6 +178,24 @@ public:
                 return true;
             }
             return false;
+        });
+    }
+
+    void InstallSyscallHook() {
+        syscalls_.SetLogCallback([this](const std::string& cat, const std::string& msg) {
+            Log(cat, msg);
+        });
+        syscalls_.SetIntcMaskCallback([this](u32 bit, bool enable) {
+            if (enable) intc_.mask |= bit;
+            else intc_.mask &= ~bit;
+        });
+        syscalls_.SetExitCallback([this](i32 code) {
+            Log("RUNTIME", "EE SYSCALL Exit(" + std::to_string(code) + ") halted execution cleanly");
+            state_ = SessionState::Stopped;
+            perf_.EndSession();
+        });
+        ee_.SetSyscallHandler([this](ee::EeRuntime& rt, GuestAddress pc, u32 syscall_id) {
+            syscalls_.Dispatch(rt, pc, syscall_id);
         });
     }
 
@@ -470,6 +492,11 @@ public:
             ++instructions_executed_;
             timers_.Tick(1);
 
+            if (state_ != SessionState::Running) {
+                ok = false;
+                break;
+            }
+
             if (was_branch_pending) {
                 ee_.ClearBranchState();
                 ee_.SetPc(pending_target);
@@ -529,7 +556,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.1) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.2) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -546,7 +573,8 @@ public:
             << "INTC Stat / Mask:     0x" << ToHex(intc_.stat) << " / 0x" << ToHex(intc_.mask) << "\n"
             << "Pad Active-High:      0x" << ToHex(pad_.buttons_active_high) << "\n"
             << "GS Draw Calls:        " << bridge_.Gs().draw_calls << "\n"
-            << "SPU2 Frames Mixed:    " << spu2_.frames_mixed << "\n";
+            << "SPU2 Frames Mixed:    " << spu2_.frames_mixed << "\n"
+            << "EE Syscalls (OK/Miss):" << syscalls_.HandledCount() << " / " << syscalls_.UnhandledCount() << " (last=" << syscalls_.LastSyscallName() << ")\n";
         if (!last_error_.empty()) {
             oss << "Last Error:           " << last_error_ << "\n";
         }
@@ -577,6 +605,8 @@ public:
     [[nodiscard]] spu2::Spu2State& Spu2() noexcept { return spu2_; }
     [[nodiscard]] sif::SifInterface& Sif() noexcept { return sif_; }
     [[nodiscard]] const PadState& Pad() const noexcept { return pad_; }
+    [[nodiscard]] const EeSyscallDispatcher& Syscalls() const noexcept { return syscalls_; }
+    [[nodiscard]] EeSyscallDispatcher& Syscalls() noexcept { return syscalls_; }
 
 private:
     void SetError(const std::string& category, const std::string& msg) {
@@ -600,6 +630,7 @@ private:
     IntcState intc_;
     EeTimers timers_;
     PadState pad_;
+    EeSyscallDispatcher syscalls_;
     RealPerfMonitor perf_;
     std::deque<DebugLogEntry> logs_;
     std::vector<u8> cached_elf_;
