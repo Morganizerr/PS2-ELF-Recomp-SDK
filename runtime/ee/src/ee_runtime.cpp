@@ -688,7 +688,9 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Vmin:   ExecVu0MacroVec(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 4); return true;
         case mips::Opcode::VaddBc: ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 0, static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::VsubBc: ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 1, static_cast<u8>(d.raw & 0x3u)); return true;
-        case mips::Opcode::VmulBc: ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 2, static_cast<u8>(d.raw & 0x3u)); return true;
+        case mips::Opcode::VmulBc:   ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 2, static_cast<u8>(d.raw & 0x3u)); return true;
+        case mips::Opcode::VmulaBc:  ExecVu0MacroAccBc(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 0, static_cast<u8>(d.raw & 0x3u)); return true;
+        case mips::Opcode::VmaddaBc: ExecVu0MacroAccBc(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 1, static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::Slti:   SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
         case mips::Opcode::Sltiu:  SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
         case mips::Opcode::Andi:   SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;
@@ -1181,6 +1183,22 @@ void EeRuntime::ExecVu0MacroBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexc
     SetCop2Vf(fd, out_reg);
 }
 
+void EeRuntime::ExecVu0MacroAccBc(u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept {
+    const Reg128 a_reg = GetCop2Vf(fs);
+    const Reg128 b_reg = GetCop2Vf(ft);
+    float a[4]{}, b[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(b, &b_reg, sizeof(b));
+    const float bc_val = b[bc & 3u];
+    for (int lane = 0; lane < 4; ++lane) {
+        if (((dest >> (3 - lane)) & 1u) == 0u) continue;
+        switch (op) {
+            case 0: vu0_acc_[lane] = a[lane] * bc_val; break;                    // VMULAbc
+            case 1: vu0_acc_[lane] = vu0_acc_[lane] + a[lane] * bc_val; break;   // VMADDAbc
+            default: break;
+        }
+    }
+}
 
 void EeRuntime::ExecMmiExt(u8 rd, u8 rs, u8 rt, u8 subop) noexcept {
     if (rd == 0) return;

@@ -1,3 +1,9 @@
+## [0.8.4] - 2026-12-30
+### Added
+- **COP2 / VU0 Special2 Accumulator Ops**: Implemented verified `VMULAbc` (`0x4a0001bc..0x4a0001bf`) and `VMADDAbc` (`0x4a0000bc..0x4a0000bf`) with a 4-lane `vu0_acc_` accumulator in `EeRuntime`, resolving top remaining reachable traps (`0x4be611bc`, `0x4be618bd`, `0x4be620be`) on *Harvest Moon - Save the Homeland*.
+- **GS Alpha Blending & CLUT4 Palette Sampling**: Added `PlotPixelAlpha`, `DrawAlphaSprite`, `SampleVramClut4`, and `DrawClut4SpriteFromVram` to `GraphicsBridge`, plus live CLUT4 diagonal sprite and semi-transparent alpha overlay self-checks on the Android `Vulkan` tab.
+- **Unit Test**: Added `tests/unit/test_v084_acc_clut_alpha.cpp`.
+
 # Changelog
 
 ## [0.6.2] - 2026-12-30

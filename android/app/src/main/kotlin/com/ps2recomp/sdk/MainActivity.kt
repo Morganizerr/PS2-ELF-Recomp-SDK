@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.8.3"
+    private var sdkVer: String = "0.8.4"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -437,7 +437,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         fbPreviewContainer.addView(TextView(this).apply {
-            text = "GS Framebuffer Preview • 640×448 RGBA32  (P3 Amber · P2 Teal · P1 Silver · VRAM Checker)"
+            text = "GS Framebuffer Preview • 640×448 RGBA32  (P3 · P2 · P1 · VRAM Checker · CLUT4 · Alpha)"
             setTextColor(colorTextSecondary)
             textSize = 10f
             typeface = Typeface.MONOSPACE

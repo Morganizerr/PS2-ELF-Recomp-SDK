@@ -186,6 +186,8 @@ public:
     void ExecSqc2(u8 ft, GuestAddress addr) noexcept;
     void ExecVu0MacroVec(u8 fd, u8 fs, u8 ft, u8 dest, u8 op) noexcept;
     void ExecVu0MacroBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
+    void ExecVu0MacroAccBc(u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
+    [[nodiscard]] float GetVu0Acc(u8 lane) const noexcept { return vu0_acc_[lane & 3u]; }
 
     // R5900 MMI 128-bit integer ops
     void ExecMmiPaddb(u8 rd, u8 rs, u8 rt) noexcept;
@@ -271,6 +273,7 @@ private:
     std::array<u32, 32> cop0_{};
     std::array<u32, 32> cop1_ctrl_{};
     std::array<Reg128, 32> cop2_vf_{};
+    std::array<float, 4> vu0_acc_{};
     std::array<u32, 32> cop2_ctrl_{};
     std::array<float, 32> fpr_{};
     float fpu_acc_ = 0.0f;

@@ -31,6 +31,8 @@ struct GraphicsBridgeStats {
     u64 gif_image_qwords = 0;
     u64 vram_bytes_uploaded = 0;
     u64 textured_sprites = 0;
+    u64 alpha_blended_sprites = 0;
+    u64 clut_sprites = 0;
     u64 frames_presented = 0;
     u64 last_present_checksum = 0;
 };
@@ -203,6 +205,72 @@ public:
         ++stats_.textured_sprites;
     }
 
+    void PlotPixelAlpha(i32 x, i32 y, u32 src_rgba, u32 z = 0) noexcept {
+        if (x < 0 || y < 0 || x >= static_cast<i32>(gs_.fb_width) || y >= static_cast<i32>(gs_.fb_height)) return;
+        const std::size_t idx = static_cast<std::size_t>(y) * gs_.fb_width + static_cast<std::size_t>(x);
+        if (idx >= gs_.framebuffer.size() || idx >= gs_.zbuffer.size()) return;
+        if (z < gs_.zbuffer[idx]) return;
+        const u32 a = (src_rgba >> 24) & 0xFFu;
+        if (a == 0u) return;
+        const u32 dst = gs_.framebuffer[idx];
+        const u32 inv = 255u - a;
+        const u32 r = (((src_rgba >> 0) & 0xFFu) * a + ((dst >> 0) & 0xFFu) * inv) / 255u;
+        const u32 g = (((src_rgba >> 8) & 0xFFu) * a + ((dst >> 8) & 0xFFu) * inv) / 255u;
+        const u32 b = (((src_rgba >> 16) & 0xFFu) * a + ((dst >> 16) & 0xFFu) * inv) / 255u;
+        gs_.framebuffer[idx] = (0xFFu << 24) | (b << 16) | (g << 8) | r;
+        gs_.zbuffer[idx] = z;
+        ++gs_.pixels_written;
+    }
+
+    void DrawAlphaSprite(i32 x0, i32 y0, i32 x1, i32 y1, u32 src_rgba, u32 z = 500) noexcept {
+        if (x1 < x0 || y1 < y0) return;
+        for (i32 py = y0; py <= y1; ++py) {
+            for (i32 px = x0; px <= x1; ++px) {
+                PlotPixelAlpha(px, py, src_rgba, z);
+            }
+        }
+        ++gs_.draw_calls;
+        ++stats_.alpha_blended_sprites;
+    }
+
+    [[nodiscard]] u32 SampleVramClut4(
+        u32 tex_w, u32 tex_h, u32 tx, u32 ty,
+        std::size_t index_byte_offset, std::size_t clut_byte_offset) const noexcept {
+        if (tex_w == 0 || tex_h == 0) return 0xFF000000u;
+        const u32 cx = tx % tex_w;
+        const u32 cy = ty % tex_h;
+        const std::size_t pix = static_cast<std::size_t>(cy) * tex_w + cx;
+        const std::size_t idx_off = index_byte_offset + (pix >> 1);
+        if (idx_off >= vram_staging_.size()) return 0xFF000000u;
+        const u8 packed = vram_staging_[idx_off];
+        const u32 pal_idx = (pix & 1u) ? ((packed >> 4) & 0x0Fu) : (packed & 0x0Fu);
+        const std::size_t col_off = clut_byte_offset + pal_idx * 4u;
+        if (col_off + 4u > vram_staging_.size()) return 0xFF000000u;
+        u32 rgba = 0;
+        std::memcpy(&rgba, vram_staging_.data() + col_off, 4u);
+        return rgba;
+    }
+
+    void DrawClut4SpriteFromVram(
+        i32 x0, i32 y0, i32 x1, i32 y1,
+        u32 tex_w, u32 tex_h,
+        std::size_t index_byte_offset, std::size_t clut_byte_offset,
+        u32 z = 420) noexcept {
+        if (tex_w == 0 || tex_h == 0 || x1 < x0 || y1 < y0) return;
+        const i32 w = x1 - x0 + 1;
+        const i32 h = y1 - y0 + 1;
+        for (i32 py = y0; py <= y1; ++py) {
+            const u32 ty = static_cast<u32>(((py - y0) * static_cast<i32>(tex_h)) / h);
+            for (i32 px = x0; px <= x1; ++px) {
+                const u32 tx = static_cast<u32>(((px - x0) * static_cast<i32>(tex_w)) / w);
+                const u32 rgba = SampleVramClut4(tex_w, tex_h, tx, ty, index_byte_offset, clut_byte_offset);
+                PlotPixelAlpha(px, py, rgba, z);
+            }
+        }
+        ++gs_.draw_calls;
+        ++stats_.clut_sprites;
+    }
+
     void PresentFrame() {
         u64 hash = 14695981039346656037ull;
         const std::size_t step = gs_.framebuffer.size() > 2048 ? (gs_.framebuffer.size() / 2048) : 1;
@@ -227,7 +295,7 @@ public:
 
     [[nodiscard]] std::string FormatTelemetryReport() const {
         std::ostringstream oss;
-        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.3) ===\n"
+        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.4) ===\n"
             << "Framebuffer:          " << gs_.fb_width << "x" << gs_.fb_height << " (RGBA32)\n"
             << "DMA CH1 (VIF1) QWC:   " << stats_.dma_vif1_qwords << "\n"
             << "DMA CH2 (GIF) QWC:    " << stats_.dma_gif_qwords << "\n"
@@ -239,6 +307,7 @@ public:
             << "GIF Tags / RegWrites: " << stats_.gif_tags_decoded << " / " << stats_.gif_reg_writes << "\n"
             << "GIF IMAGE QWC / VRAM: " << stats_.gif_image_qwords << " (" << stats_.vram_bytes_uploaded << " B)\n"
             << "GS Draw / TexSprites: " << gs_.draw_calls << " / " << stats_.textured_sprites << "\n"
+            << "GS Alpha / CLUT4:     " << stats_.alpha_blended_sprites << " / " << stats_.clut_sprites << "\n"
             << "GS Pixels Written:    " << gs_.pixels_written << "\n"
             << "Frames Presented:     " << stats_.frames_presented << "\n";
         return oss.str();

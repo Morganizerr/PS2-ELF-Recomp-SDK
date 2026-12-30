@@ -80,7 +80,7 @@ enum class Opcode {
     SubaS, MulaS, MaddS, MsubS, MaddaS, MsubaS, MaxS, MinS,
     CvtSW, CvtWS, CEqS, CLtS, CLeS,
     // COP2 / VU0 macro recognition (decoded with category COP2)
-    Qmfc2, Qmtc2, Cfc2, Ctc2, Vnop, Vwaitq, Vadd, Vsub, Vmul, Vmax, Vmin, VaddBc, VsubBc, VmulBc, Cop2Macro, Cache,
+    Qmfc2, Qmtc2, Cfc2, Ctc2, Vnop, Vwaitq, Vadd, Vsub, Vmul, Vmax, Vmin, VaddBc, VsubBc, VmulBc, VmulaBc, VmaddaBc, Cop2Macro, Cache,
     // R5900 MMI (128-bit SIMD integer + pipeline 1 multiply/divide)
     Mult1, Multu1, Div1, Divu1, Mfhi1, Mthi1, Mflo1, Mtlo1,
     Paddb, Paddh, Paddw, Padduw,

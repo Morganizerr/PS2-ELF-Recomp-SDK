@@ -274,7 +274,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.8.3) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.8.4) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -423,8 +423,8 @@ ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.3 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.8.3 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.4 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.8.4 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -457,7 +457,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     for (int i = 0; i < 120; ++i) tracker.RecordFrameMs(i == 119 ? 24.5 : 16.6);
     const auto s = tracker.Compute(32ull * 1024ull * 1024ull, 0, false);
 
-    // Live v0.8.3 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
+    // Live v0.8.4 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
     ps2sdk::ee::EeRuntime demo_ee;
     ps2sdk::gs::GraphicsBridge bridge;
     bridge.Init(
@@ -543,6 +543,39 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     }
     bridge.SubmitGifQwordsU64(tex_pkt);
     bridge.DrawTexturedSpriteFromVram(420, 48, 579, 191, 8, 8, 0, 400);
+
+    // v0.8.4: Upload 8x8 4-bit CLUT4 sprite indices (32 B = 2 QWC) + 16-entry RGBA32 palette (64 B = 4 QWC)
+    std::vector<ps2sdk::u64> clut_pkt;
+    const ps2sdk::u64 clut_tag_lo = 6ull | (1ull << 15) | (2ull << 58);  // NLOOP=6 QWC, EOP=1, FLG=IMAGE
+    clut_pkt.push_back(clut_tag_lo);
+    clut_pkt.push_back(0ull);
+    // 2 QWC of 8x8 4-bit diagonal stripe indices (values 0..3)
+    for (int row = 0; row < 8; row += 2) {
+        ps2sdk::u64 q = 0;
+        for (int b = 0; b < 8; ++b) {
+            const int r = row + (b / 4);
+            const int x0 = (b % 4) * 2;
+            const ps2sdk::u64 i0 = static_cast<ps2sdk::u64>((x0 + r) & 3);
+            const ps2sdk::u64 i1 = static_cast<ps2sdk::u64>((x0 + 1 + r) & 3);
+            q |= (i0 | (i1 << 4)) << (b * 8);
+        }
+        clut_pkt.push_back(q);
+    }
+    // 4 QWC (16 x RGBA32 palette entries)
+    const ps2sdk::u32 pal[16] = {
+        0xFF202020u, 0xFF9EC746u, 0xFF0B9EF5u, 0xFFE6E6E6u,
+        0xFF202020u, 0xFF202020u, 0xFF202020u, 0xFF202020u,
+        0xFF202020u, 0xFF202020u, 0xFF202020u, 0xFF202020u,
+        0xFF202020u, 0xFF202020u, 0xFF202020u, 0xFF202020u,
+    };
+    for (int i = 0; i < 16; i += 2) {
+        clut_pkt.push_back(static_cast<ps2sdk::u64>(pal[i]) | (static_cast<ps2sdk::u64>(pal[i + 1]) << 32));
+    }
+    bridge.SubmitGifQwordsU64(clut_pkt);
+    bridge.DrawClut4SpriteFromVram(80, 240, 207, 367, 8, 8, 256, 288, 420);
+
+    // Semi-transparent 50% alpha overlay blending over P2 Teal corner
+    bridge.DrawAlphaSprite(220, 140, 340, 260, 0x800B9EF5u, 500);
 
     bridge.PresentFrame();
 
