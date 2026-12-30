@@ -24,6 +24,7 @@ import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -58,6 +59,28 @@ class MainActivity : AppCompatActivity() {
     private external fun nativeProbeVulkanAndPerf(): String
     private external fun nativeGetLastFramebufferArgb(): IntArray?
     private external fun nativeExtractBootElf(isoPath: String, outPath: String): String
+    private external fun nativeHomebrewLoadElf(path: String): String
+    private external fun nativeHomebrewCanRun(): Boolean
+    private external fun nativeHomebrewStart(): Boolean
+    private external fun nativeHomebrewPause()
+    private external fun nativeHomebrewResume()
+    private external fun nativeHomebrewStop()
+    private external fun nativeHomebrewRestart(): Boolean
+    private external fun nativeHomebrewStepFrame(maxSteps: Int): Boolean
+    private external fun nativeHomebrewGetFramebufferArgb(): IntArray?
+    private external fun nativeHomebrewSetPadMask(mask: Int)
+    private external fun nativeHomebrewConfigure(width: Int, height: Int, aspectMode: String): Boolean
+    private external fun nativeHomebrewGetStatus(): String
+    private external fun nativeHomebrewGetDebugLog(filter: String): String
+    private external fun nativeHomebrewClearLog()
+    private external fun nativeHomebrewGetPerfReport(): String
+    private external fun nativeHomebrewRunTestSuite(): String
+
+    private var homelabRunning = false
+    private var homelabUserPaused = false
+    private var homelabPadMask = 0
+    private val homelabPreviewHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var homelabLoopRunnable: Runnable? = null
 
     private lateinit var heroTitleView: TextView
     private lateinit var heroMetaView: TextView
@@ -95,7 +118,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.8.4"
+    private var sdkVer: String = "0.9.0"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────
@@ -518,7 +541,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        if (homelabRunning && !homelabUserPaused) {
+            nativeHomebrewPause()
+            stopHomebrewLoop()
+        }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (homelabRunning && !homelabUserPaused) {
+            nativeHomebrewResume()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && homelabRunning) {
+            nativeHomebrewPause()
+            stopHomebrewLoop()
+            homelabRunning = false
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val bit = mapKeyToPs2Pad(keyCode)
+        if (bit != 0) {
+            homelabPadMask = homelabPadMask or bit
+            nativeHomebrewSetPadMask(homelabPadMask)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val bit = mapKeyToPs2Pad(keyCode)
+        if (bit != 0) {
+            homelabPadMask = homelabPadMask and bit.inv()
+            nativeHomebrewSetPadMask(homelabPadMask)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onDestroy() {
+        stopHomebrewLoop()
+        nativeHomebrewStop()
         closeCurrentFd()
         worker.shutdownNow()
         super.onDestroy()
@@ -577,6 +646,11 @@ class MainActivity : AppCompatActivity() {
             menu.add(0, 2, 1, "Open Traps Report")
             menu.add(0, 3, 2, "Focus Search / Filter")
             menu.add(0, 4, 3, "Clear Search Filter")
+            menu.add(0, 5, 4, "Homebrew Lab (ELF Runtime)")
+            menu.add(0, 6, 5, "Game Preview Window")
+            menu.add(0, 7, 6, "Run Homebrew Test Suite (11)")
+            menu.add(0, 8, 7, "Debug Console (Filtered)")
+            menu.add(0, 9, 8, "Real Performance Monitor")
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> {
@@ -586,6 +660,11 @@ class MainActivity : AppCompatActivity() {
                     2 -> refreshTab(3)
                     3 -> searchInput.requestFocus()
                     4 -> searchInput.setText("")
+                    5 -> openHomebrewLabDialog()
+                    6 -> openGamePreviewDialog()
+                    7 -> runHomebrewTestSuiteDialog()
+                    8 -> openDebugConsoleDialog()
+                    9 -> openPerfMonitorDialog()
                 }
                 true
             }
@@ -1526,5 +1605,242 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_SAVE_TRAPS = 1003
         private const val REQ_SAVE_PROJECT_ZIP = 1004
         init { System.loadLibrary("ps2sdk_native") }
+    }
+
+    // ── Homebrew Lab & Game Preview (v0.9.0) ─────────────────────────────────
+    private fun mapKeyToPs2Pad(keyCode: Int): Int = when (keyCode) {
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 1 shl 14       // Cross
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 1 shl 13       // Circle
+        KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_A -> 1 shl 15       // Square
+        KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_S -> 1 shl 12       // Triangle
+        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_Q -> 1 shl 10      // L1
+        KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_E -> 1 shl 11      // R1
+        KeyEvent.KEYCODE_BUTTON_L2 -> 1 shl 8                           // L2
+        KeyEvent.KEYCODE_BUTTON_R2 -> 1 shl 9                           // R2
+        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER -> 1 shl 3 // Start
+        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_SPACE -> 1 shl 0 // Select
+        KeyEvent.KEYCODE_DPAD_UP -> 1 shl 4
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 1 shl 5
+        KeyEvent.KEYCODE_DPAD_DOWN -> 1 shl 6
+        KeyEvent.KEYCODE_DPAD_LEFT -> 1 shl 7
+        else -> 0
+    }
+
+    private fun stopHomebrewLoop() {
+        homelabLoopRunnable?.let { homelabPreviewHandler.removeCallbacks(it) }
+        homelabLoopRunnable = null
+    }
+
+    private fun openHomebrewLabDialog() {
+        val statusText = TextView(this).apply {
+            text = nativeHomebrewGetStatus()
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextColor(colorTextPrimary)
+            setBackgroundColor(colorBgEditor)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val scroll = ScrollView(this).apply { addView(statusText) }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+        }
+        val runBtn = Button(this).apply {
+            text = "Run Game"
+            isEnabled = nativeHomebrewCanRun()
+        }
+        val loadBtn = Button(this).apply { text = "Load Active ELF" }
+        val stopBtn = Button(this).apply { text = "Stop" }
+        val previewBtn = Button(this).apply { text = "Preview" }
+
+        loadBtn.setOnClickListener {
+            if (selectedFilePath.isEmpty()) {
+                statusText.text = "ERROR: Open an ELF or ISO/BIN first from the top toolbar."
+            } else {
+                statusText.text = nativeHomebrewLoadElf(selectedFilePath)
+                runBtn.isEnabled = nativeHomebrewCanRun()
+            }
+        }
+        runBtn.setOnClickListener {
+            if (nativeHomebrewStart()) {
+                homelabRunning = true
+                homelabUserPaused = false
+                nativeHomebrewStepFrame(20000)
+                statusText.text = nativeHomebrewGetStatus()
+            } else {
+                statusText.text = nativeHomebrewGetStatus()
+            }
+        }
+        stopBtn.setOnClickListener {
+            stopHomebrewLoop()
+            nativeHomebrewStop()
+            homelabRunning = false
+            statusText.text = nativeHomebrewGetStatus()
+        }
+        previewBtn.setOnClickListener { openGamePreviewDialog() }
+
+        btnRow.addView(loadBtn)
+        btnRow.addView(runBtn)
+        btnRow.addView(stopBtn)
+        btnRow.addView(previewBtn)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorBgPanel)
+            addView(btnRow)
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Homebrew Lab · Static Recomp Runtime")
+            .setView(root)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun openGamePreviewDialog() {
+        val img = ImageView(this).apply {
+            setBackgroundColor(0xFF101010.toInt())
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }
+        val info = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 10f
+            setTextColor(colorTextSecondary)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            text = "640x448 (4:3) • Real Runtime Output"
+        }
+        val renderFrame = {
+            val argb = nativeHomebrewGetFramebufferArgb()
+            if (argb != null && argb.size == 640 * 448) {
+                img.setImageBitmap(Bitmap.createBitmap(argb, 640, 448, Bitmap.Config.ARGB_8888))
+            }
+            info.text = nativeHomebrewGetStatus().lineSequence().take(6).joinToString(" | ")
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(Button(this).apply {
+            text = "Step / Play"
+            setOnClickListener {
+                if (!homelabRunning && nativeHomebrewCanRun()) {
+                    nativeHomebrewStart()
+                    homelabRunning = true
+                    homelabUserPaused = false
+                }
+                nativeHomebrewStepFrame(20000)
+                renderFrame()
+            }
+        })
+        controls.addView(Button(this).apply {
+            text = "Pause"
+            setOnClickListener {
+                homelabUserPaused = true
+                stopHomebrewLoop()
+                nativeHomebrewPause()
+                renderFrame()
+            }
+        })
+        controls.addView(Button(this).apply {
+            text = "Restart"
+            setOnClickListener {
+                if (nativeHomebrewRestart()) {
+                    homelabRunning = true
+                    homelabUserPaused = false
+                    nativeHomebrewStepFrame(20000)
+                }
+                renderFrame()
+            }
+        })
+        controls.addView(Button(this).apply {
+            text = "Stop"
+            setOnClickListener {
+                stopHomebrewLoop()
+                nativeHomebrewStop()
+                homelabRunning = false
+                renderFrame()
+            }
+        })
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorBgPanel)
+            addView(info)
+            addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
+            addView(controls)
+        }
+        renderFrame()
+
+        AlertDialog.Builder(this)
+            .setTitle("Game Preview · Real Execution Output")
+            .setView(root)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun runHomebrewTestSuiteDialog() {
+        val report = nativeHomebrewRunTestSuite()
+        AlertDialog.Builder(this)
+            .setTitle("Homebrew Testing Suite")
+            .setMessage(report)
+            .setNeutralButton("Copy") { _, _ -> copyToClipboard("Homebrew Test Report", report) }
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun openDebugConsoleDialog() {
+        val filterInput = EditText(this).apply {
+            hint = "Filter logs (e.g. ELF, ERROR, GPU, RUNTIME)..."
+            setTextColor(colorTextPrimary)
+            setHintTextColor(colorTextDim)
+        }
+        val logView = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 10.5f
+            setTextColor(colorTextPrimary)
+            setBackgroundColor(colorBgEditor)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            text = nativeHomebrewGetDebugLog("").ifEmpty { "(no logs yet)" }
+        }
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btnRow.addView(Button(this).apply {
+            text = "Apply Filter"
+            setOnClickListener {
+                logView.text = nativeHomebrewGetDebugLog(filterInput.text.toString()).ifEmpty { "(no matching logs)" }
+            }
+        })
+        btnRow.addView(Button(this).apply {
+            text = "Copy"
+            setOnClickListener { copyToClipboard("PS2SDK Debug Console", logView.text.toString()) }
+        })
+        btnRow.addView(Button(this).apply {
+            text = "Clear"
+            setOnClickListener {
+                nativeHomebrewClearLog()
+                logView.text = "(cleared)"
+            }
+        })
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorBgPanel)
+            addView(filterInput)
+            addView(btnRow)
+            addView(ScrollView(this@MainActivity).apply { addView(logView) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Debug Console")
+            .setView(root)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun openPerfMonitorDialog() {
+        val report = nativeHomebrewGetPerfReport()
+        AlertDialog.Builder(this)
+            .setTitle("Real Performance Monitor")
+            .setMessage(report)
+            .setNeutralButton("Copy") { _, _ -> copyToClipboard("PS2SDK Perf Report", report) }
+            .setPositiveButton("Close", null)
+            .show()
     }
 }

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(PS2ELFRecompSDK
-    VERSION 0.8.4
+    VERSION 0.9.0
     DESCRIPTION "Open-source PlayStation 2 static recompilation SDK targeting Android ARM64"
     LANGUAGES CXX
 )
@@ -80,6 +80,7 @@ target_include_directories(ps2sdk_hw_headers INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/gif/include
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/gs/include
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/spu2/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/homelab/include
     ${CMAKE_CURRENT_SOURCE_DIR}/graphics/vulkan/include
     ${CMAKE_CURRENT_SOURCE_DIR}/compiler/project/include
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/profiler/include

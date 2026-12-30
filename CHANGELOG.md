@@ -1,3 +1,15 @@
+## [0.9.0] - 2026-12-30
+### Added
+- **Homebrew Lab & Game Preview** (`runtime/homelab/include/ps2sdk/homelab/`):
+  - `HomebrewSession` integrating `EeRuntime` (32 MB RAM + R5900 interpreter with branch delay slots), `GraphicsBridge` (DMAC/VIF1/GIF/GS/VU1), `IopRuntime`, `SifInterface`, `Spu2State`, `IntcState`, `EeTimers`, and DualShock 2 active-low `PadState`.
+  - Real `RealPerfMonitor` (`steady_clock` frame timing, `/proc/self/statm` RSS RAM, `getrusage` CPU time — zero fabricated FPS).
+  - `HomebrewTestSuite` running 11 real subsystem checks (`PASS` / `FAIL` / `SKIPPED` / `NOT IMPLEMENTED`).
+  - Honest unsupported-instruction halting (zero silent NOPs).
+- **Android JNI & UI Integration**:
+  - Added 16 JNI exports (`nativeHomebrew*`) in `android/native/native_bridge.cpp`.
+  - Wired **Homebrew Lab**, **Game Preview**, **Homebrew Test Suite (11)**, **Debug Console (filtered)**, **Real Performance Monitor**, hardware keyboard/gamepad forwarding (`onKeyDown`/`onKeyUp`), and lifecycle hooks (`onPause`/`onResume`/`onTrimMemory`/`onDestroy`) into `MainActivity.kt`.
+- **Tests**: Added `tests/homebrew/test_homelab_suite.cpp` (11/11 PASS + honest unsupported-instruction trap check).
+
 ## [0.8.4] - 2026-12-30
 ### Added
 - **COP2 / VU0 Special2 Accumulator Ops**: Implemented verified `VMULAbc` (`0x4a0001bc..0x4a0001bf`) and `VMADDAbc` (`0x4a0000bc..0x4a0000bf`) with a 4-lane `vu0_acc_` accumulator in `EeRuntime`, resolving top remaining reachable traps (`0x4be611bc`, `0x4be618bd`, `0x4be620be`) on *Harvest Moon - Save the Homeland*.

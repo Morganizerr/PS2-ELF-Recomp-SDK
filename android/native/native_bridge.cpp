@@ -6,6 +6,8 @@
 #include "ps2sdk/elf/elf_analyzer.hpp"
 #include "ps2sdk/elf/iso_extractor.hpp"
 #include "ps2sdk/gs/graphics_bridge.hpp"
+#include "ps2sdk/homelab/homelab_session.hpp"
+#include "ps2sdk/homelab/homebrew_test_suite.hpp"
 #include "ps2sdk/logger.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
 #include "ps2sdk/profiler/perf_metrics.hpp"
@@ -274,7 +276,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.8.4) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.9.0) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -423,8 +425,8 @@ ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.4 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.8.4 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.9.0 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.9.0 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -457,7 +459,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     for (int i = 0; i < 120; ++i) tracker.RecordFrameMs(i == 119 ? 24.5 : 16.6);
     const auto s = tracker.Compute(32ull * 1024ull * 1024ull, 0, false);
 
-    // Live v0.8.4 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
+    // Live v0.9.0 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
     ps2sdk::ee::EeRuntime demo_ee;
     ps2sdk::gs::GraphicsBridge bridge;
     bridge.Init(
@@ -544,7 +546,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     bridge.SubmitGifQwordsU64(tex_pkt);
     bridge.DrawTexturedSpriteFromVram(420, 48, 579, 191, 8, 8, 0, 400);
 
-    // v0.8.4: Upload 8x8 4-bit CLUT4 sprite indices (32 B = 2 QWC) + 16-entry RGBA32 palette (64 B = 4 QWC)
+    // v0.9.0: Upload 8x8 4-bit CLUT4 sprite indices (32 B = 2 QWC) + 16-entry RGBA32 palette (64 B = 4 QWC)
     std::vector<ps2sdk::u64> clut_pkt;
     const ps2sdk::u64 clut_tag_lo = 6ull | (1ull << 15) | (2ull << 58);  // NLOOP=6 QWC, EOP=1, FLG=IMAGE
     clut_pkt.push_back(clut_tag_lo);
@@ -761,4 +763,114 @@ Java_com_ps2recomp_sdk_MainActivity_nativeExtractBootElf(JNIEnv* env, jobject /*
               static_cast<std::streamsize>(elf_bytes.Value().size()));
     const std::string combined = out_path + "|" + cnf.Value().boot2_path;
     return env->NewStringUTF(combined.c_str());
+}
+
+// =========================================================================
+// Homebrew Lab & Game Preview JNI Bridge (v0.9.0)
+// =========================================================================
+namespace {
+ps2sdk::homelab::HomebrewSession g_homelab;
+}  // namespace
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadElf(JNIEnv* env, jobject /* thiz */, jstring jpath) {
+    if (!jpath) return env->NewStringUTF("ERROR: Empty path");
+    const char* raw = env->GetStringUTFChars(jpath, nullptr);
+    const std::string path = raw ? raw : "";
+    if (raw) env->ReleaseStringUTFChars(jpath, raw);
+    const bool ok = g_homelab.LoadElfFromFile(path);
+    return env->NewStringUTF(ok ? g_homelab.FormatStatusReport().c_str()
+                                : ("LOAD FAILED: " + g_homelab.LastError()).c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewCanRun(JNIEnv* /* env */, jobject /* thiz */) {
+    return g_homelab.CanRun() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewStart(JNIEnv* /* env */, jobject /* thiz */) {
+    return g_homelab.Start() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewPause(JNIEnv* /* env */, jobject /* thiz */) {
+    g_homelab.Pause();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewResume(JNIEnv* /* env */, jobject /* thiz */) {
+    g_homelab.Resume();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewStop(JNIEnv* /* env */, jobject /* thiz */) {
+    g_homelab.Stop();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewRestart(JNIEnv* /* env */, jobject /* thiz */) {
+    return g_homelab.Restart() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewStepFrame(JNIEnv* /* env */, jobject /* thiz */, jint max_steps) {
+    return g_homelab.StepFrame(max_steps > 0 ? static_cast<std::size_t>(max_steps) : 20000u) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewGetFramebufferArgb(JNIEnv* env, jobject /* thiz */) {
+    const auto argb = g_homelab.GetFramebufferArgb();
+    jintArray out = env->NewIntArray(static_cast<jsize>(argb.size()));
+    if (!out) return nullptr;
+    env->SetIntArrayRegion(out, 0, static_cast<jsize>(argb.size()), reinterpret_cast<const jint*>(argb.data()));
+    return out;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewSetPadMask(JNIEnv* /* env */, jobject /* thiz */, jint mask) {
+    g_homelab.SetPadMask(static_cast<ps2sdk::u16>(mask & 0xFFFF));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewConfigure(JNIEnv* env, jobject /* thiz */, jint w, jint h, jstring jaspect) {
+    const char* raw = jaspect ? env->GetStringUTFChars(jaspect, nullptr) : nullptr;
+    const std::string aspect = raw ? raw : "4:3";
+    if (raw) env->ReleaseStringUTFChars(jaspect, raw);
+    return g_homelab.ConfigureResolution(static_cast<ps2sdk::u32>(w), static_cast<ps2sdk::u32>(h), aspect) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewGetStatus(JNIEnv* env, jobject /* thiz */) {
+    const std::string report = g_homelab.FormatStatusReport();
+    return env->NewStringUTF(report.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewGetDebugLog(JNIEnv* env, jobject /* thiz */, jstring jfilter) {
+    const char* raw = jfilter ? env->GetStringUTFChars(jfilter, nullptr) : nullptr;
+    const std::string filter = raw ? raw : "";
+    if (raw) env->ReleaseStringUTFChars(jfilter, raw);
+    const std::string log = g_homelab.FormatDebugLog(filter);
+    return env->NewStringUTF(log.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewClearLog(JNIEnv* /* env */, jobject /* thiz */) {
+    g_homelab.ClearLogs();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewGetPerfReport(JNIEnv* env, jobject /* thiz */) {
+    const std::string report = g_homelab.Perf().FormatReport(
+        g_homelab.InstructionsExecuted(), g_homelab.Config().backend_name);
+    return env->NewStringUTF(report.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewRunTestSuite(JNIEnv* env, jobject /* thiz */) {
+    const auto results = ps2sdk::homelab::HomebrewTestSuite::RunAll();
+    const std::string report = ps2sdk::homelab::HomebrewTestSuite::FormatReport(results);
+    g_homelab.Log("TEST", "Executed HomebrewTestSuite (11 subsystem checks)");
+    return env->NewStringUTF(report.c_str());
 }

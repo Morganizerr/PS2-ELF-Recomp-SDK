@@ -43,6 +43,7 @@ target_include_directories(ps2sdk_native PRIVATE
     ${PS2SDK_ROOT}/runtime/gif/include
     ${PS2SDK_ROOT}/runtime/gs/include
     ${PS2SDK_ROOT}/runtime/spu2/include
+    ${PS2SDK_ROOT}/runtime/homelab/include
     ${PS2SDK_ROOT}/graphics/vulkan/include
     ${PS2SDK_ROOT}/tools/profiler/include
 )
