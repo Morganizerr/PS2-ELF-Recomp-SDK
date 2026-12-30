@@ -6,6 +6,16 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.3] - 2026-12-30
+### Added
+- Decoded, recompiled, and implemented exact runtime semantics for all 22 remaining CFG-reachable traps in *Harvest Moon - Save the Homeland* (`SLUS_202.51`):
+  - **MMI3**: `PCPYH` (`sa=0x1B`)
+  - **COP2/VU0**: `VMULq` (`funct=0x1C`), `VADDq` (`funct=0x20`), `VMADDbc` (`funct=0x08..0x0B`), `VOPMULA` (`low11=0x2FE`), `VOPMUM` (`funct=0x2E`), `VABS` (`low11=0x1FD`), `VFTOI0` (`low11=0x17C`)
+- Added `tests/homebrew/test_v093_reachable_traps.cpp` verifying decoding and exact arithmetic for all 22 raw instruction encodings.
+
+### Changed
+- Aligned version headers in Homebrew Testing Suite, Performance Monitor, and Homebrew Lab Status to `v0.9.3` (`versionCode = 30`).
+
 ## [0.9.1] - 2026-12-30
 ### Added
 - **DMAC / GS MMIO Hooks (`HomebrewSession`)**: Wired `EeRuntime::SetMmioWriteCallback` for `DMAC CH1 (0x10009000..0x10009030)`, `DMAC CH2 (0x1000A000..0x1000A030)`, and `GS BGCOLOR (0x120000E0)` straight into `GraphicsBridge`.

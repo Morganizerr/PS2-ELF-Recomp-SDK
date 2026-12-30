@@ -321,6 +321,27 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         } else if ((d.rs & 0x10u) != 0 && funct >= 0x3Cu && funct <= 0x3Fu && d.fd == 2u) {
             d.opcode = Opcode::VmaddaBc;
             d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct >= 0x08u && funct <= 0x0Bu) {
+            d.opcode = Opcode::VmaddBc;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct == 0x1Cu) {
+            d.opcode = Opcode::Vmulq;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct == 0x20u) {
+            d.opcode = Opcode::Vaddq;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && funct == 0x2Eu) {
+            d.opcode = Opcode::Vopmum;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && (raw & 0x7FFu) == 0x2FEu) {
+            d.opcode = Opcode::Vopmula;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && (raw & 0x7FFu) == 0x1FDu) {
+            d.opcode = Opcode::Vabs;
+            d.is_supported = true;
+        } else if ((d.rs & 0x10u) != 0 && (raw & 0x7FFu) == 0x17Cu) {
+            d.opcode = Opcode::Vftoi0;
+            d.is_supported = true;
         } else if ((d.raw & 0xFE0007FFu) == 0x4A0003BCu) {
             d.opcode = Opcode::Vdiv;
             d.is_supported = true;
@@ -429,6 +450,7 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
                 case 0x0E: d.opcode = Opcode::Pcpyud; break;
                 case 0x12: d.opcode = Opcode::Por; break;
                 case 0x13: d.opcode = Opcode::Pnor; break;
+                case 0x1B: d.opcode = Opcode::Pcpyh; break;
                 default:
                     d.is_supported = false;
                     d.note = "Unsupported MMI3 sa=" + std::to_string(d.sa);
@@ -652,7 +674,14 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::VsubBc:  return "vsub_bc";
         case Opcode::VmulBc:   return "vmul_bc";
         case Opcode::VmulaBc:  return "vmula_bc";
+        case Opcode::VmaddBc:  return "vmadd_bc";
         case Opcode::VmaddaBc: return "vmadda_bc";
+        case Opcode::Vmulq:    return "vmulq";
+        case Opcode::Vaddq:    return "vaddq";
+        case Opcode::Vopmula:  return "vopmula";
+        case Opcode::Vopmum:   return "vopmum";
+        case Opcode::Vabs:     return "vabs";
+        case Opcode::Vftoi0:   return "vftoi0";
         case Opcode::Vdiv:     return "vdiv";
         case Opcode::Vsqrt:    return "vsqrt";
         case Opcode::Vrsqrt:   return "vrsqrt";
@@ -672,6 +701,7 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Pnor:    o << "pnor " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pcpyld:  o << "pcpyld " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pcpyud:  o << "pcpyud " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pcpyh:   o << "pcpyh " << rd << ", " << rt; break;
         case Opcode::Pcgtw:   o << "pcgtw " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pcgth:   o << "pcgth " << rd << ", " << rs << ", " << rt; break;
         case Opcode::Pcgtb:   o << "pcgtb " << rd << ", " << rs << ", " << rt; break;

@@ -556,7 +556,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.2) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.3) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"

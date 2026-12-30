@@ -155,7 +155,14 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::VsubBc:  return "ee.ExecVu0MacroBc(" + std::to_string(d.fd) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ", 1, " + std::to_string(d.raw & 0x3u) + ");";
         case mips::Opcode::VmulBc:   return "ee.ExecVu0MacroBc(" + std::to_string(d.fd) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ", 2, " + std::to_string(d.raw & 0x3u) + ");";
         case mips::Opcode::VmulaBc:  return "ee.ExecVu0MacroAccBc(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ", 0, " + std::to_string(d.raw & 0x3u) + ");";
+        case mips::Opcode::VmaddBc:  return "ee.ExecVu0MacroMaddBc(" + std::to_string(d.fd) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ", " + std::to_string(d.raw & 0x3u) + ");";
         case mips::Opcode::VmaddaBc: return "ee.ExecVu0MacroAccBc(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ", 1, " + std::to_string(d.raw & 0x3u) + ");";
+        case mips::Opcode::Vmulq:    return "ee.ExecVu0MacroQOp(" + std::to_string(d.fd) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.rs & 0xFu) + ", 1);";
+        case mips::Opcode::Vaddq:    return "ee.ExecVu0MacroQOp(" + std::to_string(d.fd) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.rs & 0xFu) + ", 0);";
+        case mips::Opcode::Vopmula:  return "ee.ExecVu0MacroOpMula(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ");";
+        case mips::Opcode::Vopmum:   return "ee.ExecVu0MacroOpMum(" + std::to_string(d.fd) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string(d.rs & 0xFu) + ");";
+        case mips::Opcode::Vabs:     return "ee.ExecVu0MacroUnary(" + std::to_string(d.ft) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.rs & 0xFu) + ", 0);";
+        case mips::Opcode::Vftoi0:   return "ee.ExecVu0MacroUnary(" + std::to_string(d.ft) + ", " + std::to_string(d.fs) + ", " + std::to_string(d.rs & 0xFu) + ", 1);";
         case mips::Opcode::Vdiv:     return "ee.ExecVu0MacroQ(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string((d.raw >> 21) & 3u) + ", " + std::to_string((d.raw >> 23) & 3u) + ", 0);";
         case mips::Opcode::Vsqrt:    return "ee.ExecVu0MacroQ(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string((d.raw >> 21) & 3u) + ", " + std::to_string((d.raw >> 23) & 3u) + ", 1);";
         case mips::Opcode::Vrsqrt:   return "ee.ExecVu0MacroQ(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string((d.raw >> 21) & 3u) + ", " + std::to_string((d.raw >> 23) & 3u) + ", 2);";
@@ -228,6 +235,7 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::Pnor:    return "ee.ExecMmiPnor(" + std::to_string(d.rd) + ", " + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ");";
         case mips::Opcode::Pcpyld:  return "ee.ExecMmiPcpyld(" + std::to_string(d.rd) + ", " + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ");";
         case mips::Opcode::Pcpyud:  return "ee.ExecMmiPcpyud(" + std::to_string(d.rd) + ", " + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ");";
+        case mips::Opcode::Pcpyh:   return "ee.ExecMmiPcpyh(" + std::to_string(d.rd) + ", " + std::to_string(d.rt) + ");";
         case mips::Opcode::Pcgtw:   return "ee.ExecMmiCmp(" + std::to_string(d.rd) + ", " + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ", 0);";
         case mips::Opcode::Pcgth:   return "ee.ExecMmiCmp(" + std::to_string(d.rd) + ", " + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ", 1);";
         case mips::Opcode::Pcgtb:   return "ee.ExecMmiCmp(" + std::to_string(d.rd) + ", " + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ", 2);";

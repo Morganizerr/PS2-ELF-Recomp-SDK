@@ -1609,7 +1609,7 @@ class MainActivity : AppCompatActivity() {
         init { System.loadLibrary("ps2sdk_native") }
     }
 
-    // ── Homebrew Lab & Game Preview (v0.9.2) ─────────────────────────────────
+    // ── Homebrew Lab & Game Preview (v0.9.3) ─────────────────────────────────
     private fun mapKeyToPs2Pad(keyCode: Int): Int = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 1 shl 14       // Cross
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 1 shl 13       // Circle

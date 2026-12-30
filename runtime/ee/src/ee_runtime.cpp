@@ -406,6 +406,17 @@ void EeRuntime::ExecMmiPcpyud(u8 rd, u8 rs, u8 rt) noexcept {
     SetGpr128(rd, Reg128{a.hi, b.hi});
 }
 
+void EeRuntime::ExecMmiPcpyh(u8 rd, u8 rt) noexcept {
+    if (rd == 0) return;
+    const Reg128 b = GetGpr128(rt);
+    const u16 h_lo = static_cast<u16>(b.lo & 0xFFFFu);
+    const u16 h_hi = static_cast<u16>(b.hi & 0xFFFFu);
+    u16 out[8]{h_lo, h_lo, h_lo, h_lo, h_hi, h_hi, h_hi, h_hi};
+    Reg128 res{};
+    std::memcpy(&res, out, sizeof(res));
+    SetGpr128(rd, res);
+}
+
 u8* EeRuntime::MapAddress(GuestAddress addr, std::size_t access_size) {
     if (addr >= kScratchpadBase && addr < kScratchpadBase + kScratchpadSize) {
         const std::size_t off = addr - kScratchpadBase;
@@ -693,7 +704,14 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::VsubBc: ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 1, static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::VmulBc:   ExecVu0MacroBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 2, static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::VmulaBc:  ExecVu0MacroAccBc(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 0, static_cast<u8>(d.raw & 0x3u)); return true;
+        case mips::Opcode::VmaddBc:  ExecVu0MacroMaddBc(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), static_cast<u8>(d.raw & 0x3u)); return true;
         case mips::Opcode::VmaddaBc: ExecVu0MacroAccBc(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 1, static_cast<u8>(d.raw & 0x3u)); return true;
+        case mips::Opcode::Vmulq:    ExecVu0MacroQOp(d.fd, d.fs, static_cast<u8>(d.rs & 0xFu), 1); return true;
+        case mips::Opcode::Vaddq:    ExecVu0MacroQOp(d.fd, d.fs, static_cast<u8>(d.rs & 0xFu), 0); return true;
+        case mips::Opcode::Vopmula:  ExecVu0MacroOpMula(d.fs, d.ft, static_cast<u8>(d.rs & 0xFu)); return true;
+        case mips::Opcode::Vopmum:   ExecVu0MacroOpMum(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu)); return true;
+        case mips::Opcode::Vabs:     ExecVu0MacroUnary(d.ft, d.fs, static_cast<u8>(d.rs & 0xFu), 0); return true;
+        case mips::Opcode::Vftoi0:   ExecVu0MacroUnary(d.ft, d.fs, static_cast<u8>(d.rs & 0xFu), 1); return true;
         case mips::Opcode::Vdiv:     ExecVu0MacroQ(d.fs, d.ft, static_cast<u8>((d.raw >> 21) & 3u), static_cast<u8>((d.raw >> 23) & 3u), 0); return true;
         case mips::Opcode::Vsqrt:    ExecVu0MacroQ(d.fs, d.ft, static_cast<u8>((d.raw >> 21) & 3u), static_cast<u8>((d.raw >> 23) & 3u), 1); return true;
         case mips::Opcode::Vrsqrt:   ExecVu0MacroQ(d.fs, d.ft, static_cast<u8>((d.raw >> 21) & 3u), static_cast<u8>((d.raw >> 23) & 3u), 2); return true;
@@ -882,6 +900,7 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Pnor:    ExecMmiPnor(d.rd, d.rs, d.rt); return true;
         case mips::Opcode::Pcpyld:  ExecMmiPcpyld(d.rd, d.rs, d.rt); return true;
         case mips::Opcode::Pcpyud:  ExecMmiPcpyud(d.rd, d.rs, d.rt); return true;
+        case mips::Opcode::Pcpyh:   ExecMmiPcpyh(d.rd, d.rt); return true;
         case mips::Opcode::Pcgtw:   ExecMmiCmp(d.rd, d.rs, d.rt, 0); return true;
         case mips::Opcode::Pcgth:   ExecMmiCmp(d.rd, d.rs, d.rt, 1); return true;
         case mips::Opcode::Pcgtb:   ExecMmiCmp(d.rd, d.rs, d.rt, 2); return true;
@@ -1204,6 +1223,92 @@ void EeRuntime::ExecVu0MacroAccBc(u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept 
             default: break;
         }
     }
+}
+
+void EeRuntime::ExecVu0MacroMaddBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 bc) noexcept {
+    if (fd == 0) return;
+    const Reg128 a_reg = GetCop2Vf(fs);
+    const Reg128 b_reg = GetCop2Vf(ft);
+    Reg128 out_reg = GetCop2Vf(fd);
+    float a[4]{}, b[4]{}, out[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(b, &b_reg, sizeof(b));
+    std::memcpy(out, &out_reg, sizeof(out));
+    const float bc_val = b[bc & 3u];
+    for (int lane = 0; lane < 4; ++lane) {
+        if (((dest >> (3 - lane)) & 1u) == 0u) continue;
+        out[lane] = vu0_acc_[lane] + a[lane] * bc_val;
+    }
+    std::memcpy(&out_reg, out, sizeof(out));
+    SetCop2Vf(fd, out_reg);
+}
+
+void EeRuntime::ExecVu0MacroQOp(u8 fd, u8 fs, u8 dest, u8 op) noexcept {
+    if (fd == 0) return;
+    const Reg128 a_reg = GetCop2Vf(fs);
+    Reg128 out_reg = GetCop2Vf(fd);
+    float a[4]{}, out[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(out, &out_reg, sizeof(out));
+    for (int lane = 0; lane < 4; ++lane) {
+        if (((dest >> (3 - lane)) & 1u) == 0u) continue;
+        out[lane] = (op == 0) ? (a[lane] + vu0_q_) : (a[lane] * vu0_q_);
+    }
+    std::memcpy(&out_reg, out, sizeof(out));
+    SetCop2Vf(fd, out_reg);
+}
+
+void EeRuntime::ExecVu0MacroOpMula(u8 fs, u8 ft, u8 dest) noexcept {
+    const Reg128 a_reg = GetCop2Vf(fs);
+    const Reg128 b_reg = GetCop2Vf(ft);
+    float a[4]{}, b[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(b, &b_reg, sizeof(b));
+    if (dest & 0x8u) vu0_acc_[0] = a[1] * b[2];
+    if (dest & 0x4u) vu0_acc_[1] = a[2] * b[0];
+    if (dest & 0x2u) vu0_acc_[2] = a[0] * b[1];
+}
+
+void EeRuntime::ExecVu0MacroOpMum(u8 fd, u8 fs, u8 ft, u8 dest) noexcept {
+    if (fd == 0) return;
+    const Reg128 a_reg = GetCop2Vf(fs);
+    const Reg128 b_reg = GetCop2Vf(ft);
+    Reg128 out_reg = GetCop2Vf(fd);
+    float a[4]{}, b[4]{}, out[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(b, &b_reg, sizeof(b));
+    std::memcpy(out, &out_reg, sizeof(out));
+    if (dest & 0x8u) out[0] = vu0_acc_[0] - a[1] * b[2];
+    if (dest & 0x4u) out[1] = vu0_acc_[1] - a[2] * b[0];
+    if (dest & 0x2u) out[2] = vu0_acc_[2] - a[0] * b[1];
+    std::memcpy(&out_reg, out, sizeof(out));
+    SetCop2Vf(fd, out_reg);
+}
+
+void EeRuntime::ExecVu0MacroUnary(u8 ft, u8 fs, u8 dest, u8 op) noexcept {
+    if (ft == 0) return;
+    const Reg128 a_reg = GetCop2Vf(fs);
+    Reg128 out_reg = GetCop2Vf(ft);
+    float a[4]{};
+    u32 out_u[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(out_u, &out_reg, sizeof(out_u));
+    for (int lane = 0; lane < 4; ++lane) {
+        if (((dest >> (3 - lane)) & 1u) == 0u) continue;
+        if (op == 0) {
+            const float v = std::fabs(a[lane]);
+            std::memcpy(&out_u[lane], &v, sizeof(v));
+        } else {
+            const float v = a[lane];
+            i32 iv = 0;
+            if (v >= 2147483647.0f) iv = 2147483647;
+            else if (v <= -2147483648.0f) iv = static_cast<i32>(-2147483648LL);
+            else iv = static_cast<i32>(v);
+            std::memcpy(&out_u[lane], &iv, sizeof(iv));
+        }
+    }
+    std::memcpy(&out_reg, out_u, sizeof(out_reg));
+    SetCop2Vf(ft, out_reg);
 }
 
 void EeRuntime::ExecVu0MacroQ(u8 fs, u8 ft, u8 fsf, u8 ftf, u8 op) noexcept {

@@ -188,6 +188,11 @@ public:
     void ExecVu0MacroBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
     void ExecVu0MacroAccBc(u8 fs, u8 ft, u8 dest, u8 op, u8 bc) noexcept;
     [[nodiscard]] float GetVu0Acc(u8 lane) const noexcept { return vu0_acc_[lane & 3u]; }
+    void ExecVu0MacroMaddBc(u8 fd, u8 fs, u8 ft, u8 dest, u8 bc) noexcept;
+    void ExecVu0MacroQOp(u8 fd, u8 fs, u8 dest, u8 op) noexcept;
+    void ExecVu0MacroOpMula(u8 fs, u8 ft, u8 dest) noexcept;
+    void ExecVu0MacroOpMum(u8 fd, u8 fs, u8 ft, u8 dest) noexcept;
+    void ExecVu0MacroUnary(u8 ft, u8 fs, u8 dest, u8 op) noexcept;
     void ExecVu0MacroQ(u8 fs, u8 ft, u8 fsf, u8 ftf, u8 op) noexcept;
     [[nodiscard]] float GetVu0Q() const noexcept { return vu0_q_; }
     using MmioWriteFn = std::function<bool(GuestAddress addr, u64 value, u32 width_bytes)>;
@@ -210,6 +215,7 @@ public:
     void ExecMmiPnor(u8 rd, u8 rs, u8 rt) noexcept;
     void ExecMmiPcpyld(u8 rd, u8 rs, u8 rt) noexcept;
     void ExecMmiPcpyud(u8 rd, u8 rs, u8 rt) noexcept;
+    void ExecMmiPcpyh(u8 rd, u8 rt) noexcept;
     void ExecMmiExt(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
     void ExecMmiPac(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
     void ExecMmiCmp(u8 rd, u8 rs, u8 rt, u8 subop) noexcept;
