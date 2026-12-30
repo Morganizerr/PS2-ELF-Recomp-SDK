@@ -6,6 +6,18 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.7] - 2026-12-30
+### Fixed
+- **Zero UI lag / ANR during Game Preview**: moved `Play`, `Step`, and `Run Game` frame execution off the Android Main Thread onto dedicated daemon worker threads with `AtomicBoolean` cancellation.
+- **Reusable framebuffer `Bitmap`**: replaced per-frame `Bitmap.createBitmap(...)` allocation (~1.1 MB/frame GC churn) with `setPixels(...)` on a single pre-allocated `640x448` `Bitmap`.
+
+### Changed
+- **Fast zero-alloc `HomebrewSession::StepFrame`**:
+  - Eliminated double R5900 decoding per instruction (calls `ee_.StepInterpreter(pc, raw)` directly and invokes `R5900Decoder::Decode` only on error/trap).
+  - Replaced per-instruction `std::unordered_map<u32, u32>` hotspot histogram with a zero-allocation 64-slot direct-mapped table sampled every 8th step.
+  - Tuned default frame batch to `100,000` instructions/frame for smoother responsiveness on Exynos 9810.
+- Bumped SDK version to `0.9.7` (`versionCode = 34`).
+
 ## [0.9.6] - 2026-12-30
 ### Fixed
 - **Game Preview auto-Play loop**: replaced single-shot `Step / Play` button in `MainActivity.kt` with separate **`Play`** (continuous `Handler` loop running `250,000` insns/frame until Pause, Stop, trap, or dialog dismiss) and **`Step`** (single frame) buttons, with automatic `stopHomebrewLoop()` on dismiss.

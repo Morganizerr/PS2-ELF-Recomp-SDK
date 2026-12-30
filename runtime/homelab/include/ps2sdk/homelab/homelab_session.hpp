@@ -13,13 +13,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <deque>
 #include <fstream>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace ps2sdk::homelab {
@@ -457,7 +457,7 @@ public:
 
     // Executes one real frame of R5900 instructions (no fake loop, no silent NOPs).
     // Returns false if execution halted cleanly or hit an honest unsupported instruction/error.
-    bool StepFrame(std::size_t max_steps = 250000) {
+    bool StepFrame(std::size_t max_steps = 100000) {
         if (state_ != SessionState::Running) return false;
         perf_.BeginFrame();
 
@@ -468,8 +468,11 @@ public:
 
         std::size_t steps = 0;
         bool ok = true;
-        std::unordered_map<u32, u32> pc_hist;
-        while (steps < max_steps) {
+        // Zero-alloc fixed direct-mapped hotspot table (sampled every 8th step for low overhead)
+        std::array<u32, 64> slot_pc{};
+        std::array<u32, 64> slot_hits{};
+        std::size_t sampled = 0;
+        while (steps < max_steps && state_ == SessionState::Running) {
             const u32 pc = ee_.GetPc();
             if (pc == 0xFFFFFFFCu) {
                 Log("RUNTIME", "Program returned cleanly to sentinel RA after " +
@@ -480,28 +483,33 @@ public:
                 break;
             }
             const u32 raw = ee_.Read32(pc);
-            const auto d = mips::R5900Decoder::Decode(pc, raw);
-            if (!d.is_supported) {
-                SetError("ERROR", "Unsupported R5900 instruction at PC=0x" + ToHex(pc) +
-                                      " raw=0x" + ToHex(raw) + " (" + d.note + ")");
-                state_ = SessionState::Error;
-                perf_.EndSession();
-                ok = false;
-                break;
-            }
-
             const bool was_branch_pending = ee_.IsBranchPending();
             const GuestAddress pending_target = ee_.GetBranchTarget();
 
             if (!ee_.StepInterpreter(pc, raw)) {
-                SetError("ERROR", "Runtime trap executing PC=0x" + ToHex(pc) + " raw=0x" + ToHex(raw));
+                const auto d = mips::R5900Decoder::Decode(pc, raw);
+                if (!d.is_supported) {
+                    SetError("ERROR", "Unsupported R5900 instruction at PC=0x" + ToHex(pc) +
+                                          " raw=0x" + ToHex(raw) + " (" + d.note + ")");
+                } else {
+                    SetError("ERROR", "Runtime trap executing PC=0x" + ToHex(pc) + " raw=0x" + ToHex(raw));
+                }
                 state_ = SessionState::Error;
                 perf_.EndSession();
                 ok = false;
                 break;
             }
 
-            ++pc_hist[pc];
+            if ((steps & 7u) == 0u) {
+                const std::size_t idx = (pc >> 2) & 63u;
+                if (slot_pc[idx] == pc || slot_hits[idx] == 0u) {
+                    slot_pc[idx] = pc;
+                    ++slot_hits[idx];
+                } else if (slot_hits[idx] > 0u) {
+                    --slot_hits[idx];
+                }
+                ++sampled;
+            }
             ++steps;
             ++instructions_executed_;
             timers_.Tick(1);
@@ -523,11 +531,15 @@ public:
         hotspot_pc_ = 0;
         hotspot_raw_ = 0;
         hotspot_hits_ = 0;
-        for (const auto& [hpc, hcnt] : pc_hist) {
-            if (hcnt > hotspot_hits_) {
-                hotspot_hits_ = hcnt;
-                hotspot_pc_ = hpc;
+        for (std::size_t i = 0; i < 64u; ++i) {
+            if (slot_hits[i] > hotspot_hits_) {
+                hotspot_hits_ = slot_hits[i];
+                hotspot_pc_ = slot_pc[i];
             }
+        }
+        // Scale sampled hits back to total step count estimate
+        if (sampled > 0u && steps > 0u) {
+            hotspot_hits_ = static_cast<u32>((static_cast<u64>(hotspot_hits_) * steps) / sampled);
         }
         if (hotspot_hits_ > 0u) {
             hotspot_raw_ = ee_.Read32(hotspot_pc_);
@@ -584,7 +596,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.6) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.7) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"

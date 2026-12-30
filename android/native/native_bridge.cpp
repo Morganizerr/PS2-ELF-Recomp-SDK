@@ -276,7 +276,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.9.6) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.9.7) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -425,8 +425,8 @@ ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.9.6 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.9.6 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.9.7 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.9.7 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -766,7 +766,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeExtractBootElf(JNIEnv* env, jobject /*
 }
 
 // =========================================================================
-// Homebrew Lab & Game Preview JNI Bridge (v0.9.6)
+// Homebrew Lab & Game Preview JNI Bridge (v0.9.7)
 // =========================================================================
 namespace {
 ps2sdk::homelab::HomebrewSession g_homelab;
@@ -822,7 +822,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewRestart(JNIEnv* /* env */, job
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewStepFrame(JNIEnv* /* env */, jobject /* thiz */, jint max_steps) {
-    return g_homelab.StepFrame(max_steps > 0 ? static_cast<std::size_t>(max_steps) : 250000u) ? JNI_TRUE : JNI_FALSE;
+    return g_homelab.StepFrame(max_steps > 0 ? static_cast<std::size_t>(max_steps) : 100000u) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jintArray JNICALL
