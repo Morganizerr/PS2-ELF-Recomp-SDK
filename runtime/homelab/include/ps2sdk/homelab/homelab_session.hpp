@@ -19,6 +19,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ps2sdk::homelab {
@@ -130,6 +131,13 @@ public:
         elf_loaded_ = false;
         d1_madr_ = d1_qwc_ = d1_tadr_ = 0;
         d2_madr_ = d2_qwc_ = d2_tadr_ = 0;
+        dmac_writes_ = 0;
+        gs_writes_ = 0;
+        hotspot_pc_ = 0;
+        hotspot_raw_ = 0;
+        hotspot_hits_ = 0;
+        last_frame_steps_ = 0;
+        recent_syscalls_.clear();
         syscalls_.Reset();
         InstallMmioHooks();
         InstallSyscallHook();
@@ -140,6 +148,8 @@ public:
         ee_.SetMmioWriteCallback([this](GuestAddress addr, u64 value, u32 width_bytes) -> bool {
             const u32 p = addr & 0x1FFFFFFFu;
             const u32 v32 = static_cast<u32>(value & 0xFFFFFFFFu);
+            if (p >= 0x10008000u && p <= 0x1000EFFFu) ++dmac_writes_;
+            if (p >= 0x12000000u && p <= 0x120010FFu) ++gs_writes_;
             // DMAC CH1 (VIF1)
             if (p == 0x10009010u) { d1_madr_ = v32; return true; }
             if (p == 0x10009020u) { d1_qwc_ = v32 & 0xFFFFu; return true; }
@@ -196,6 +206,8 @@ public:
         });
         ee_.SetSyscallHandler([this](ee::EeRuntime& rt, GuestAddress pc, u32 syscall_id) {
             syscalls_.Dispatch(rt, pc, syscall_id);
+            if (recent_syscalls_.size() >= 5u) recent_syscalls_.pop_front();
+            recent_syscalls_.push_back("0x" + ToHex(syscall_id) + "(" + syscalls_.LastSyscallName() + ")");
         });
     }
 
@@ -456,6 +468,7 @@ public:
 
         std::size_t steps = 0;
         bool ok = true;
+        std::unordered_map<u32, u32> pc_hist;
         while (steps < max_steps) {
             const u32 pc = ee_.GetPc();
             if (pc == 0xFFFFFFFCu) {
@@ -488,6 +501,7 @@ public:
                 break;
             }
 
+            ++pc_hist[pc];
             ++steps;
             ++instructions_executed_;
             timers_.Tick(1);
@@ -503,6 +517,20 @@ public:
             } else {
                 ee_.SetPc(pc + 4u);
             }
+        }
+
+        last_frame_steps_ = steps;
+        hotspot_pc_ = 0;
+        hotspot_raw_ = 0;
+        hotspot_hits_ = 0;
+        for (const auto& [hpc, hcnt] : pc_hist) {
+            if (hcnt > hotspot_hits_) {
+                hotspot_hits_ = hcnt;
+                hotspot_pc_ = hpc;
+            }
+        }
+        if (hotspot_hits_ > 0u) {
+            hotspot_raw_ = ee_.Read32(hotspot_pc_);
         }
 
         // Raise VBlank INTC bit at frame boundary
@@ -556,7 +584,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.3) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.4) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -574,7 +602,25 @@ public:
             << "Pad Active-High:      0x" << ToHex(pad_.buttons_active_high) << "\n"
             << "GS Draw Calls:        " << bridge_.Gs().draw_calls << "\n"
             << "SPU2 Frames Mixed:    " << spu2_.frames_mixed << "\n"
+            << "MMIO Writes (DMA/GS): " << dmac_writes_ << " / " << gs_writes_ << "\n"
             << "EE Syscalls (OK/Miss):" << syscalls_.HandledCount() << " / " << syscalls_.UnhandledCount() << " (last=" << syscalls_.LastSyscallName() << ")\n";
+        if (hotspot_hits_ > 0u) {
+            oss << "Hotspot PC:           0x" << ToHex(hotspot_pc_)
+                << " (hits=" << hotspot_hits_ << "/" << last_frame_steps_
+                << ", raw=0x" << ToHex(hotspot_raw_) << ")\n";
+            if (state_ == SessionState::Running && last_frame_steps_ >= 16u &&
+                hotspot_hits_ * 4u >= last_frame_steps_) {
+                oss << "Stall Hint:           Likely wait/poll loop around 0x" << ToHex(hotspot_pc_) << "\n";
+            }
+        }
+        if (!recent_syscalls_.empty()) {
+            oss << "Recent Syscalls (5):  ";
+            for (std::size_t i = 0; i < recent_syscalls_.size(); ++i) {
+                if (i > 0u) oss << " -> ";
+                oss << recent_syscalls_[i];
+            }
+            oss << "\n";
+        }
         if (!last_error_.empty()) {
             oss << "Last Error:           " << last_error_ << "\n";
         }
@@ -607,6 +653,11 @@ public:
     [[nodiscard]] const PadState& Pad() const noexcept { return pad_; }
     [[nodiscard]] const EeSyscallDispatcher& Syscalls() const noexcept { return syscalls_; }
     [[nodiscard]] EeSyscallDispatcher& Syscalls() noexcept { return syscalls_; }
+    [[nodiscard]] u64 DmacWrites() const noexcept { return dmac_writes_; }
+    [[nodiscard]] u64 GsWrites() const noexcept { return gs_writes_; }
+    [[nodiscard]] u32 HotspotPc() const noexcept { return hotspot_pc_; }
+    [[nodiscard]] u32 HotspotHits() const noexcept { return hotspot_hits_; }
+    [[nodiscard]] const std::deque<std::string>& RecentSyscalls() const noexcept { return recent_syscalls_; }
 
 private:
     void SetError(const std::string& category, const std::string& msg) {
@@ -643,6 +694,13 @@ private:
     u64 frames_executed_ = 0;
     u32 d1_madr_ = 0, d1_qwc_ = 0, d1_tadr_ = 0;
     u32 d2_madr_ = 0, d2_qwc_ = 0, d2_tadr_ = 0;
+    u64 dmac_writes_ = 0;
+    u64 gs_writes_ = 0;
+    u32 hotspot_pc_ = 0;
+    u32 hotspot_raw_ = 0;
+    u32 hotspot_hits_ = 0;
+    std::size_t last_frame_steps_ = 0;
+    std::deque<std::string> recent_syscalls_;
     bool elf_loaded_ = false;
 };
 

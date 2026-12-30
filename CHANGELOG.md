@@ -6,6 +6,17 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.4] - 2026-12-30
+### Added
+- **Execution Trace & Stall Detector** in `HomebrewSession`:
+  - Live `MMIO Writes (DMA/GS)` counters hooked into `EeRuntime::MmioWriteFn`.
+  - Per-frame `Hotspot PC` histogram with raw encoding and automatic `Stall Hint` when a wait/poll loop absorbs >= 25% of frame steps.
+  - `Recent Syscalls (5)` ring buffer capturing the last 5 real EE syscalls (`id(name)`).
+- Added `tests/homebrew/test_v094_trace_stall.cpp`.
+
+### Changed
+- Aligned remaining hardcoded `v0.9.1`/`v0.9.2`/`v0.9.3` banners in `native_bridge.cpp`, `recompiler.cpp`, `MainActivity.kt`, `homelab_session.hpp`, `perf_monitor.hpp`, and `homebrew_test_suite.hpp` to `v0.9.4` (`versionCode = 31`).
+
 ## [0.9.3] - 2026-12-30
 ### Added
 - Decoded, recompiled, and implemented exact runtime semantics for all 22 remaining CFG-reachable traps in *Harvest Moon - Save the Homeland* (`SLUS_202.51`):
