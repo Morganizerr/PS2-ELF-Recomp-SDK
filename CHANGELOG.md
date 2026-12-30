@@ -57,6 +57,12 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Pipeline diagnostics and project integration fixes.
 
 
+## v0.8.2
+- **GIF `IMAGE` VRAM Staging (`runtime/gs/include/ps2sdk/gs/graphics_bridge.hpp`)**: stores decoded `IMAGE` quadwords into a bounded staging buffer (capped at 1 MB) and tracks `vram_bytes_uploaded` in telemetry (updated report header to `v0.8.2`).
+- **Live `VU1 MPG/MSCAL` + `GIF IMAGE` Self-Check (`android/native/native_bridge.cpp`)**: the Android `Vulkan` tab now exercises `MPG` microcode upload, `MSCAL` execution (`VADD.xyzw vf3, vf1, vf2`), and a 4-QWC `GIF IMAGE` VRAM upload (`64 B`) alongside `PATH1/PATH2/PATH3` rendering.
+- **R5900 COP2 / VU0 Macro Vector Ops (`VADD`, `VSUB`, `VMUL`, `VMAX`, `VMIN`)**: added decoding, disassembly, C++20 translation, and `EeRuntime::ExecVu0MacroVec` IEEE-754 lane-masked execution (`VF00` hardwired), addressing the #1 remaining reachable trap in *Harvest Moon - Save the Homeland* (`0x4bc31128` = `vadd`).
+- Bumped SDK version to `0.8.2` and Android `versionCode` to `24`.
+
 ## v0.8.1
 - **Full `PATH1 + PATH2 + PATH3` Self-Check on Android (`android/native/native_bridge.cpp`)**: the `Vulkan` tab now exercises all three PS2 GIF submission paths end-to-end into the `640×448` RGBA32 `GsState` framebuffer (Amber `PATH3` DMAC CH2 GIF chain, Teal `PATH2` DMAC CH1 VIF1 `DIRECT`, Silver `PATH1` VU1 `XGKICK`).
 - **Live Framebuffer Preview (`MainActivity.kt`)**: added `nativeGetLastFramebufferArgb()` (RGBA→ARGB_8888) and an inline monochrome-framed `ImageView` preview inside the `Vulkan` tab so rendered GS sprites are visible directly on Samsung DeX / Android.

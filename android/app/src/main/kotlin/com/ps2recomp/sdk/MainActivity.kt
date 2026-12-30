@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.8.1"
+    private var sdkVer: String = "0.8.2"
     private var currentFilter: String = ""
 
     // ── Monochrome IDE Chrome Palette (zero color accents on chrome) ──────────

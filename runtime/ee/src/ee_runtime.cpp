@@ -681,6 +681,11 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Sqc2:   ExecSqc2(d.ft, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
         case mips::Opcode::Vnop:
         case mips::Opcode::Vwaitq: return true;
+        case mips::Opcode::Vadd:   ExecVu0MacroVec(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 0); return true;
+        case mips::Opcode::Vsub:   ExecVu0MacroVec(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 1); return true;
+        case mips::Opcode::Vmul:   ExecVu0MacroVec(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 2); return true;
+        case mips::Opcode::Vmax:   ExecVu0MacroVec(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 3); return true;
+        case mips::Opcode::Vmin:   ExecVu0MacroVec(d.fd, d.fs, d.ft, static_cast<u8>(d.rs & 0xFu), 4); return true;
         case mips::Opcode::Slti:   SetGprU32(d.rt, GetGprI64(d.rs) < static_cast<i64>(d.imm) ? 1u : 0u); return true;
         case mips::Opcode::Sltiu:  SetGprU32(d.rt, GetGprU64(d.rs) < static_cast<u64>(static_cast<i64>(d.imm)) ? 1u : 0u); return true;
         case mips::Opcode::Andi:   SetGprU64(d.rt, GetGprU64(d.rs) & d.uimm); return true;
@@ -1121,6 +1126,33 @@ void EeRuntime::ExecLqc2(u8 ft, GuestAddress addr) noexcept {
 
 void EeRuntime::ExecSqc2(u8 ft, GuestAddress addr) noexcept {
     Write128(addr & ~0xFu, GetCop2Vf(ft));
+}
+
+void EeRuntime::ExecVu0MacroVec(u8 fd, u8 fs, u8 ft, u8 dest, u8 op) noexcept {
+    if (fd == 0) return;  // VF00 is hardwired to {0, 0, 0, 1.0f}
+    const Reg128 a_reg = GetCop2Vf(fs);
+    const Reg128 b_reg = GetCop2Vf(ft);
+    Reg128 out_reg = GetCop2Vf(fd);
+    float a[4]{}, b[4]{}, out[4]{};
+    std::memcpy(a, &a_reg, sizeof(a));
+    std::memcpy(b, &b_reg, sizeof(b));
+    std::memcpy(out, &out_reg, sizeof(out));
+    // PS2 dest mask bits: bit3=x(lane0), bit2=y(lane1), bit1=z(lane2), bit0=w(lane3)
+    for (int lane = 0; lane < 4; ++lane) {
+        if (((dest >> (3 - lane)) & 1u) == 0u) continue;
+        const float fa = a[lane];
+        const float fb = b[lane];
+        switch (op) {
+            case 0: out[lane] = fa + fb; break;
+            case 1: out[lane] = fa - fb; break;
+            case 2: out[lane] = fa * fb; break;
+            case 3: out[lane] = (fa > fb) ? fa : fb; break;
+            case 4: out[lane] = (fa < fb) ? fa : fb; break;
+            default: break;
+        }
+    }
+    std::memcpy(&out_reg, out, sizeof(out));
+    SetCop2Vf(fd, out_reg);
 }
 
 

@@ -29,6 +29,7 @@ struct GraphicsBridgeStats {
     u64 gif_tags_decoded = 0;
     u64 gif_reg_writes = 0;
     u64 gif_image_qwords = 0;
+    u64 vram_bytes_uploaded = 0;
     u64 frames_presented = 0;
     u64 last_present_checksum = 0;
 };
@@ -51,6 +52,8 @@ public:
         read32_ = std::move(read32);
         read64_ = std::move(read64);
         gs_.ConfigureFramebuffer(width, height);
+        vram_staging_.clear();
+        vram_staging_.reserve(16384);
         vu1_.Reset();
         vif1_ = vif::VifState{};
         stats_ = GraphicsBridgeStats{};
@@ -132,8 +135,15 @@ public:
             [this](u8 reg, u64 value) {
                 gs_.WriteReg(reg, value);
             },
-            [this](u64 /*lo*/, u64 /*hi*/) {
-                // IMAGE payload accounted in GifDecodeStats; texture upload hook ready for Vulkan staging.
+            [this](u64 lo, u64 hi) {
+                constexpr std::size_t kMaxStagingBytes = 1024u * 1024u;
+                if (vram_staging_.size() + 16u <= kMaxStagingBytes) {
+                    const std::size_t off = vram_staging_.size();
+                    vram_staging_.resize(off + 16u);
+                    std::memcpy(vram_staging_.data() + off, &lo, 8);
+                    std::memcpy(vram_staging_.data() + off + 8, &hi, 8);
+                }
+                stats_.vram_bytes_uploaded += 16u;
             });
         stats_.gif_tags_decoded += s.tags_decoded;
         stats_.gif_reg_writes += s.reg_writes_emitted;
@@ -176,6 +186,7 @@ public:
     }
 
     [[nodiscard]] std::span<const u32> FramebufferRgba() const noexcept { return gs_.framebuffer; }
+    [[nodiscard]] std::span<const u8> VramStaging() const noexcept { return vram_staging_; }
     [[nodiscard]] const GsState& Gs() const noexcept { return gs_; }
     [[nodiscard]] GsState& Gs() noexcept { return gs_; }
     [[nodiscard]] vu1::Vu1Runtime& Vu1() noexcept { return vu1_; }
@@ -184,7 +195,7 @@ public:
 
     [[nodiscard]] std::string FormatTelemetryReport() const {
         std::ostringstream oss;
-        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.0) ===\n"
+        oss << "=== DMAC / VIF1 / GIF -> Vulkan Bridge (v0.8.2) ===\n"
             << "Framebuffer:          " << gs_.fb_width << "x" << gs_.fb_height << " (RGBA32)\n"
             << "DMA CH1 (VIF1) QWC:   " << stats_.dma_vif1_qwords << "\n"
             << "DMA CH2 (GIF) QWC:    " << stats_.dma_gif_qwords << "\n"
@@ -194,7 +205,7 @@ public:
             << "GIF Paths (P1/P2/P3): " << stats_.path1_xgkick_packets << " / "
             << stats_.path2_direct_packets << " / " << stats_.path3_gif_packets << "\n"
             << "GIF Tags / RegWrites: " << stats_.gif_tags_decoded << " / " << stats_.gif_reg_writes << "\n"
-            << "GIF IMAGE QWC:        " << stats_.gif_image_qwords << "\n"
+            << "GIF IMAGE QWC / VRAM: " << stats_.gif_image_qwords << " (" << stats_.vram_bytes_uploaded << " B)\n"
             << "GS Draw Calls:        " << gs_.draw_calls << "\n"
             << "GS Pixels Written:    " << gs_.pixels_written << "\n"
             << "Frames Presented:     " << stats_.frames_presented << "\n";
@@ -210,6 +221,7 @@ private:
     vu1::Vu1Runtime vu1_{};
     GsState gs_{};
     GraphicsBridgeStats stats_{};
+    std::vector<u8> vram_staging_{};
 };
 
 }  // namespace ps2sdk::gs

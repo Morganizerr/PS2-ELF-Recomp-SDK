@@ -274,7 +274,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.8.1) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.8.2) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -423,8 +423,8 @@ ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.1 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.8.1 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.8.2 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.8.2 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -457,7 +457,7 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     for (int i = 0; i < 120; ++i) tracker.RecordFrameMs(i == 119 ? 24.5 : 16.6);
     const auto s = tracker.Compute(32ull * 1024ull * 1024ull, 0, false);
 
-    // Live v0.8.1 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
+    // Live v0.8.2 PATH1 (VU1 XGKICK) + PATH2 (VIF1 DIRECT) + PATH3 (DMAC CH2 GIF) self-check
     ps2sdk::ee::EeRuntime demo_ee;
     ps2sdk::gs::GraphicsBridge bridge;
     bridge.Init(
@@ -518,6 +518,27 @@ Java_com_ps2recomp_sdk_MainActivity_nativeProbeVulkanAndPerf(JNIEnv* env, jobjec
     put_u64(56, static_cast<ps2sdk::u64>(ps2sdk::gs::GsReg::Xyz2));
     bridge.Vu1().UploadData(0, vu_pkt);
     bridge.Vu1().TriggerXgkick(0, 4);
+
+    // VU1 MPG + MSCAL self-check (via DMAC CH1 VIF1): upload VADD.xyzw vf3, vf1, vf2 with E-bit
+    bridge.Vu1().Core().SetVf(1, {1.f, 2.f, 3.f, 4.f});
+    bridge.Vu1().Core().SetVf(2, {10.f, 20.f, 30.f, 40.f});
+    const ps2sdk::GuestAddress mpg_madr = 0x00030000u;
+    demo_ee.Write32(mpg_madr + 0, (0x4Au << 24) | (1u << 16) | 0u);  // MPG num=1 (2 words), addr=0
+    demo_ee.Write32(mpg_madr + 4, 0x8000033Cu);                       // VU lower NOP
+    demo_ee.Write32(mpg_madr + 8, (1u << 30) | (0xFu << 21) | (2u << 16) | (1u << 11) | (3u << 6) | 0x28u);
+    demo_ee.Write32(mpg_madr + 12, (0x14u << 24) | 0u);               // MSCAL addr=0
+    bridge.SubmitDmaVif1Normal(mpg_madr, 1);
+
+    // GIF IMAGE texture upload self-check (PATH3: BITBLTBUF/TRXPOS/TRXREG/TRXDIR + 4 QWC IMAGE payload)
+    const ps2sdk::u64 img_tag = PackGifTagLo(4, true, false, 0, ps2sdk::gif::GifMode::Image, 0);
+    const ps2sdk::u64 img_pkt[10] = {
+        img_tag, 0ull,
+        0xFF00AA55FF00AA55ull, 0xFF55AA00FF55AA00ull,
+        0xFF112233FF445566ull, 0xFF778899FFAABBCCull,
+        0xFF0B9EF5FF0B9EF5ull, 0xFFB0C94EFFB0C94Eull,
+        0xFFDCDCDCFFDCDCDCull, 0xFF181818FF181818ull,
+    };
+    bridge.SubmitGifQwordsU64(img_pkt);
 
     bridge.PresentFrame();
 
