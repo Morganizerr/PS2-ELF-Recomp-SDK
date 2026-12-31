@@ -1,0 +1,63 @@
+name: Linux Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-linux-gcc:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libgtest-dev
+
+      - name: Configure (Release, Ninja, GCC)
+        run: cmake --preset linux-release
+
+      - name: Build SDK compiler and CLI
+        run: cmake --build --preset linux-release --parallel
+
+      - name: Smoke test CLI (ps2recomp & ps2sdk)
+        run: |
+          ./build/linux-release/compiler/cli/ps2recomp --version
+          ./build/linux-release/compiler/cli/ps2sdk --version
+          ./build/linux-release/compiler/cli/ps2recomp --help
+          ./build/linux-release/compiler/cli/ps2recomp init --id CI-0001 --region FREE --out /tmp/ci_game.toml
+          ./build/linux-release/compiler/cli/ps2recomp benchmark
+
+      - name: Upload Linux CLI artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps2sdk-linux-cli
+          path: |
+            build/linux-release/compiler/cli/ps2sdk
+            build/linux-release/compiler/cli/ps2recomp
+
+  build-linux-clang:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang libgtest-dev
+
+      - name: Configure (Release, Ninja, Clang)
+        env:
+          CXX: clang++
+        run: cmake -B build/linux-clang -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build SDK with Clang
+        run: cmake --build build/linux-clang --parallel
+
+      - name: Run tests under Clang build
+        run: ctest --test-dir build/linux-clang --output-on-failure

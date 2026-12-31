@@ -1,0 +1,242 @@
+#include "ps2sdk/analysis/cfg.hpp"
+
+#include <algorithm>
+#include <iomanip>
+#include <set>
+#include <sstream>
+#include <unordered_map>
+
+namespace ps2sdk::analysis {
+
+namespace {
+
+std::string DefaultFuncName(GuestAddress addr) {
+    std::ostringstream oss;
+    oss << "func_" << std::hex << std::setw(8) << std::setfill('0') << addr;
+    return oss.str();
+}
+
+void AddUnique(std::vector<GuestAddress>& vec, GuestAddress val) {
+    if (std::find(vec.begin(), vec.end(), val) == vec.end()) {
+        vec.push_back(val);
+    }
+}
+
+}  // namespace
+
+const FunctionInfo* AnalysisDatabase::FindFunction(GuestAddress pc) const noexcept {
+    for (const auto& fn : functions) {
+        if (pc >= fn.start_pc && pc < fn.end_pc) {
+            return &fn;
+        }
+    }
+    return nullptr;
+}
+
+ControlFlowGraph CfgBuilder::Build(
+    GuestAddress entry_pc,
+    const std::vector<mips::DecodedInstruction>& instructions) {
+    ControlFlowGraph cfg;
+    cfg.entry_pc = entry_pc;
+    if (instructions.empty()) {
+        return cfg;
+    }
+
+    std::set<GuestAddress> leaders;
+    leaders.insert(instructions.front().pc);
+
+    for (std::size_t i = 0; i < instructions.size(); ++i) {
+        const auto& insn = instructions[i];
+        if (insn.is_branch) {
+            if (insn.target != 0) {
+                leaders.insert(insn.target);
+            }
+            const std::size_t next_idx = insn.has_delay_slot ? i + 2 : i + 1;
+            if (next_idx < instructions.size()) {
+                leaders.insert(instructions[next_idx].pc);
+            }
+        }
+    }
+
+    BasicBlock current;
+    bool open = false;
+
+    for (std::size_t i = 0; i < instructions.size(); ++i) {
+        const auto& insn = instructions[i];
+        if (open && leaders.count(insn.pc) > 0) {
+            current.end_pc = insn.pc;
+            cfg.blocks.push_back(std::move(current));
+            current = BasicBlock{};
+            open = false;
+        }
+        if (!open) {
+            current.start_pc = insn.pc;
+            open = true;
+        }
+        current.instructions.push_back(insn);
+
+        if (insn.is_branch && !insn.has_delay_slot) {
+            if (insn.target != 0) AddUnique(current.successors, insn.target);
+            if (!insn.is_unconditional_jump && i + 1 < instructions.size()) {
+                AddUnique(current.successors, instructions[i + 1].pc);
+            }
+            current.end_pc = insn.pc + 4;
+            cfg.blocks.push_back(std::move(current));
+            current = BasicBlock{};
+            open = false;
+        } else if (i > 0 && instructions[i - 1].is_branch && instructions[i - 1].has_delay_slot) {
+            const auto& br = instructions[i - 1];
+            if (br.target != 0) AddUnique(current.successors, br.target);
+            if (!br.is_unconditional_jump && !br.is_call && i + 1 < instructions.size()) {
+                AddUnique(current.successors, instructions[i + 1].pc);
+            }
+            current.end_pc = insn.pc + 4;
+            cfg.blocks.push_back(std::move(current));
+            current = BasicBlock{};
+            open = false;
+        }
+    }
+
+    if (open) {
+        current.end_pc = current.instructions.back().pc + 4;
+        cfg.blocks.push_back(std::move(current));
+    }
+
+    // Populate predecessor edges
+    std::unordered_map<GuestAddress, std::size_t> block_by_pc;
+    for (std::size_t i = 0; i < cfg.blocks.size(); ++i) {
+        block_by_pc[cfg.blocks[i].start_pc] = i;
+    }
+    for (const auto& bb : cfg.blocks) {
+        for (const GuestAddress succ : bb.successors) {
+            const auto it = block_by_pc.find(succ);
+            if (it != block_by_pc.end()) {
+                AddUnique(cfg.blocks[it->second].predecessors, bb.start_pc);
+            }
+        }
+    }
+
+    return cfg;
+}
+
+AnalysisDatabase FunctionAnalyzer::Analyze(
+    GuestAddress entry_pc,
+    const std::vector<mips::DecodedInstruction>& instructions,
+    const std::unordered_map<GuestAddress, std::string>& symbol_hints) {
+    AnalysisDatabase db;
+    db.entry_pc = entry_pc;
+    db.total_instructions = instructions.size();
+    db.cfg = CfgBuilder::Build(entry_pc, instructions);
+    if (instructions.empty()) {
+        return db;
+    }
+
+    const GuestAddress min_pc = instructions.front().pc;
+    const GuestAddress max_pc = instructions.back().pc + 4;
+
+    // 1. Collect function starts from symbols, entry point, direct calls, and post-return heuristics
+    std::set<GuestAddress> func_starts;
+    if (entry_pc >= min_pc && entry_pc < max_pc) {
+        func_starts.insert(entry_pc);
+    }
+    func_starts.insert(min_pc);
+
+    for (const auto& [addr, name] : symbol_hints) {
+        (void)name;
+        if (addr >= min_pc && addr < max_pc) {
+            func_starts.insert(addr);
+        }
+    }
+
+    for (std::size_t i = 0; i < instructions.size(); ++i) {
+        const auto& insn = instructions[i];
+        if (insn.opcode == mips::Opcode::Jal && insn.target != 0) {
+            db.xrefs.push_back({insn.pc, insn.target, XrefKind::DirectCall});
+            ++db.direct_calls;
+            if (insn.target >= min_pc && insn.target < max_pc) {
+                func_starts.insert(insn.target);
+            }
+        } else if (insn.opcode == mips::Opcode::Jalr) {
+            db.xrefs.push_back({insn.pc, 0, XrefKind::IndirectCall});
+            ++db.indirect_calls;
+        } else if (insn.opcode == mips::Opcode::Jr && insn.is_return) {
+            db.xrefs.push_back({insn.pc, 0, XrefKind::Return});
+            ++db.returns;
+            const std::size_t next_idx = insn.has_delay_slot ? i + 2 : i + 1;
+            if (next_idx < instructions.size()) {
+                func_starts.insert(instructions[next_idx].pc);
+            }
+        } else if (insn.opcode == mips::Opcode::Jr && !insn.is_return) {
+            db.xrefs.push_back({insn.pc, 0, XrefKind::Jump});
+        } else if (insn.opcode == mips::Opcode::J && insn.target != 0) {
+            db.xrefs.push_back({insn.pc, insn.target, XrefKind::Jump});
+        } else if (insn.is_branch && insn.target != 0) {
+            db.xrefs.push_back({insn.pc, insn.target, XrefKind::DirectBranch});
+        }
+    }
+
+    // 2. Materialize sorted function records
+    std::vector<GuestAddress> starts(func_starts.begin(), func_starts.end());
+    for (std::size_t i = 0; i < starts.size(); ++i) {
+        FunctionInfo fn;
+        fn.start_pc = starts[i];
+        fn.end_pc = (i + 1 < starts.size()) ? starts[i + 1] : max_pc;
+        const auto sym = symbol_hints.find(fn.start_pc);
+        if (sym != symbol_hints.end() && !sym->second.empty()) {
+            fn.name = sym->second;
+            fn.from_symbol = true;
+        } else {
+            fn.name = DefaultFuncName(fn.start_pc);
+        }
+        db.functions.push_back(std::move(fn));
+    }
+
+    // 3. Populate per-function stats, callees, callers, jump-table hints, and recursion
+    auto find_fn_idx = [&](GuestAddress pc) -> std::size_t {
+        for (std::size_t i = 0; i < db.functions.size(); ++i) {
+            if (pc >= db.functions[i].start_pc && pc < db.functions[i].end_pc) {
+                return i;
+            }
+        }
+        return db.functions.size();
+    };
+
+    for (const auto& bb : db.cfg.blocks) {
+        const std::size_t idx = find_fn_idx(bb.start_pc);
+        if (idx < db.functions.size()) {
+            db.functions[idx].block_count += 1;
+            db.functions[idx].instruction_count += bb.instructions.size();
+        }
+    }
+
+    for (const auto& insn : instructions) {
+        const std::size_t idx = find_fn_idx(insn.pc);
+        if (idx >= db.functions.size()) continue;
+        auto& fn = db.functions[idx];
+
+        if (insn.opcode == mips::Opcode::Jalr) {
+            fn.has_indirect_call = true;
+        } else if (insn.opcode == mips::Opcode::Jr && !insn.is_return) {
+            // Non-return jr $reg is a classic switch/jump-table dispatch candidate
+            fn.has_jump_table_hint = true;
+        } else if (insn.opcode == mips::Opcode::Jal && insn.target != 0) {
+            AddUnique(fn.callees, insn.target);
+            if (insn.target == fn.start_pc) {
+                fn.is_recursive = true;
+            }
+            const std::size_t callee_idx = find_fn_idx(insn.target);
+            if (callee_idx < db.functions.size()) {
+                AddUnique(db.functions[callee_idx].callers, fn.start_pc);
+            }
+        }
+    }
+
+    for (const auto& fn : db.functions) {
+        if (fn.is_recursive) ++db.recursive_functions;
+        if (fn.has_jump_table_hint) ++db.jump_table_hints;
+    }
+
+    return db;
+}
+
+}  // namespace ps2sdk::analysis

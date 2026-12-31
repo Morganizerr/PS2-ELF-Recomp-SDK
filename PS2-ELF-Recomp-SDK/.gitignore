@@ -1,0 +1,40 @@
+# Build directories
+build/
+out/
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/.cxx/
+android/local.properties
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Never commit copyrighted game assets, ISOs, or BIOS files
+*.iso
+*.ISO
+*.bin
+*.BIN
+*.img
+*.IMG
+*.elf
+*.ELF
+*.irx
+*.IRX
+*.bios
+*.BIOS
+*.nvm
+*.ps2
+SLUS_*
+SCUS_*
+SLES_*
+SCES_*
+SLPS_*
+SLPM_*
+SCPS_*
+generated/
