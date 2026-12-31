@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.21] - 2027-01-01
+### Added
+- **`SifSetDma` (`0x77`) Packet & `SifCmdHeader` Inspector**: logs real `SifDmaTransfer` descriptor (`len`, `src`, `dst`, `sz`, `attr`) and `SifCmdHeader` (`cid`, `opt`, `sid`) in `Last SifSetDma:` inside `FormatStatusReport()` and the Preview telemetry panel so we can implement exact PS2 SIF RPC bind/call replies (`sceSifBindRpc`) next.
+- Bumped SDK version to `0.9.21` (`versionCode = 48`).
+
 ## [0.9.20] - 2027-01-01
 ### Fixed
 - **CRITICAL `InitMainThread` (`0x3C`) stack overflow bug**: PS2 SDK `crt0` passes `stack = -1` (`0xFFFFFFFF`) and `stack_size = 0x00100000`. Previously `a1 + a2` wrapped around 32-bit overflow to **`0x000FFFFF`** (1-byte misaligned, right below `.text` at `0x00100000`!), corrupting `$sp` (`0xfff8f`) and `$ra` (`0x12c6`) on `sd/ld` stack frames. Now returns a 16-byte-aligned **`0x01FFFF00`** (top of 32 MB EE RAM) when `stack` is `0` or `0xFFFFFFFF`.

@@ -68,6 +68,7 @@ public:
         sif_regs_[0x80000001u] = 0u;           // SIF_REG_SUBADDR
         sif_regs_[0x80000002u] = 0u;           // SIF_REG_MSCOM
         last_sif_get_reg_ = 0u;
+        last_sif_dma_summary_.clear();
         next_thread_id_ = 2;
         next_sema_id_ = 1;
         next_handler_id_ = 1;
@@ -296,8 +297,31 @@ public:
             // SIF DMA & register syscalls (verified against PS2 EE ABI)
             case 0x76:  // sceSifDmaStat
                 return finish("SifDmaStat", static_cast<u32>(-1));  // -1 = transfer completed
-            case 0x77:  // sceSifSetDma
+            case 0x77: {  // sceSifSetDma(SifDmaTransfer* sdd, int len)
+                if (a0 != 0u && a1 > 0u && (a0 & 0x01FFFFFFu) + 16u <= kDefaultEeRamSize) {
+                    const u32 d_src = ee.Read32(a0 + 0u);
+                    const u32 d_dst = ee.Read32(a0 + 4u);
+                    const u32 d_sz  = ee.Read32(a0 + 8u);
+                    const u32 d_att = ee.Read32(a0 + 12u);
+                    std::string sum = "len=" + std::to_string(a1) +
+                                      " src=0x" + ToHex(d_src) +
+                                      " dst=0x" + ToHex(d_dst) +
+                                      " sz=" + std::to_string(d_sz) +
+                                      " attr=0x" + ToHex(d_att);
+                    if (d_src != 0u && (d_src & 0x01FFFFFFu) + 32u <= kDefaultEeRamSize) {
+                        const u32 w0 = ee.Read32(d_src + 0u);
+                        const u32 w1 = ee.Read32(d_src + 4u);
+                        const u32 cid = ee.Read32(d_src + 8u);  // SifCmdHeader.cid
+                        const u32 opt = ee.Read32(d_src + 12u);
+                        const u32 sid = ee.Read32(d_src + 24u); // SifRpcBindPkt.sid
+                        sum += " hdr=[0x" + ToHex(w0) + ",0x" + ToHex(w1) +
+                               ",cid=0x" + ToHex(cid) + ",opt=0x" + ToHex(opt) +
+                               ",sid=0x" + ToHex(sid) + "]";
+                    }
+                    last_sif_dma_summary_ = std::move(sum);
+                }
                 return finish("SifSetDma", 1u);
+            }
             case 0x78:  // sceSifSetDChain
                 return finish("SifSetDChain", 0);
             case 0x79:  // sceSifSetReg(reg, val)
@@ -332,6 +356,7 @@ public:
     [[nodiscard]] u64 UnhandledCount() const noexcept { return unhandled_count_; }
     [[nodiscard]] u32 LastSyscallId() const noexcept { return last_syscall_id_; }
     [[nodiscard]] u32 LastSifGetReg() const noexcept { return last_sif_get_reg_; }
+    [[nodiscard]] const std::string& LastSifDmaSummary() const noexcept { return last_sif_dma_summary_; }
     [[nodiscard]] const char* LastSyscallName() const noexcept { return last_syscall_name_; }
     [[nodiscard]] u32 HeapBase() const noexcept { return heap_base_; }
     [[nodiscard]] u32 HeapEnd() const noexcept { return heap_end_; }
@@ -390,6 +415,7 @@ private:
     u64 unhandled_count_ = 0;
     u32 last_syscall_id_ = 0;
     u32 last_sif_get_reg_ = 0;
+    std::string last_sif_dma_summary_;
     const char* last_syscall_name_ = "none";
 };
 
