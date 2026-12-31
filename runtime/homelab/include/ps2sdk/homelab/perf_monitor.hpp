@@ -124,7 +124,7 @@ public:
     [[nodiscard]] std::string FormatReport(u64 instructions_executed, const std::string& backend) const {
         const auto s = Capture(instructions_executed, backend);
         std::ostringstream oss;
-        oss << "=== Real Performance Monitor (v0.9.16) ===\n"
+        oss << "=== Real Performance Monitor (v0.9.17) ===\n"
             << "Backend:              " << s.backend << "\n"
             << "Measured Frames:      " << s.frames_measured << "\n"
             << "Measured FPS:         " << s.fps << "\n"

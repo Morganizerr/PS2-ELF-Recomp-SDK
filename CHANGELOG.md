@@ -6,6 +6,12 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.17] - 2026-12-31
+### Added
+- **Hotspot Disasm Window & Registers**: when `Stall Hint` triggers in `HomebrewSession::FormatStatusReport()`, it now prints **`Hotspot Regs`** (`v0`, `v1`, `a0`, `a1`, `s0`, `ra`) and an 8-instruction **`Hotspot Window`** disassembly (`hotspot_pc - 12 .. hotspot_pc + 16`) with `>` marking the hotspot line — bypassing the 300-line Disasm tab preview cap.
+- Added `Hotspot Regs:` to the `Live Telemetry & Log` panel in `openGamePreviewDialog()`.
+- Bumped SDK version to `0.9.17` (`versionCode = 44`).
+
 ## [0.9.16] - 2026-12-31
 ### Fixed
 - **Kotlin compile fix in `openGamePreviewDialog`**: fixed a literal newline inside `joinToString("\n")` and invalid escape in `Regex("\s+")` (verified **0** broken string/char literals across all of `MainActivity.kt`).

@@ -91,7 +91,7 @@ public:
     static std::string FormatReport(const std::vector<HomebrewTestResult>& results) {
         std::size_t pass = 0, fail = 0, skip = 0, ni = 0;
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Testing Suite (v0.9.16) ===\n";
+        oss << "=== Homebrew Lab Testing Suite (v0.9.17) ===\n";
         for (const auto& r : results) {
             if (r.status == TestStatus::Pass) ++pass;
             else if (r.status == TestStatus::Fail) ++fail;

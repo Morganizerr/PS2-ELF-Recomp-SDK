@@ -596,7 +596,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.16) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.17) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -627,6 +627,22 @@ public:
             if (state_ == SessionState::Running && last_frame_steps_ >= 16u &&
                 hotspot_hits_ * 5u >= last_frame_steps_) {
                 oss << "Stall Hint:           Likely wait/poll loop around 0x" << ToHex(hotspot_pc_) << "\n";
+                oss << "Hotspot Regs:         "
+                    << "v0=0x" << ToHex(ee_.GetGprU32(2))
+                    << " v1=0x" << ToHex(ee_.GetGprU32(3))
+                    << " a0=0x" << ToHex(ee_.GetGprU32(4))
+                    << " a1=0x" << ToHex(ee_.GetGprU32(5))
+                    << " s0=0x" << ToHex(ee_.GetGprU32(16))
+                    << " ra=0x" << ToHex(ee_.GetGprU32(31)) << "\n";
+                oss << "Hotspot Window:\n";
+                const GuestAddress start_pc = (hotspot_pc_ >= 12u) ? (hotspot_pc_ - 12u) : 0u;
+                for (u32 i = 0; i < 8u; ++i) {
+                    const GuestAddress addr = start_pc + i * 4u;
+                    const u32 word = ee_.Read32(addr);
+                    oss << ((addr == hotspot_pc_) ? "  > 0x" : "    0x")
+                        << ToHex(addr) << ": "
+                        << mips::R5900Decoder::Disassemble(addr, word) << "\n";
+                }
             }
         }
         if (!recent_syscalls_.empty()) {
