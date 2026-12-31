@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.18] - 2026-12-31
+### Fixed
+- **Show `Hotspot Window` & `Hotspot Regs` when `PAUSED`**: previously `FormatStatusReport()` only printed `Stall Hint`, `Hotspot Regs`, and the 8-instruction `Hotspot Window` when `state_ == Running`, hiding them whenever the user paused before pressing **Copy**.
+- Bumped SDK version to `0.9.18` (`versionCode = 45`).
+
 ## [0.9.17] - 2026-12-31
 ### Added
 - **Hotspot Disasm Window & Registers**: when `Stall Hint` triggers in `HomebrewSession::FormatStatusReport()`, it now prints **`Hotspot Regs`** (`v0`, `v1`, `a0`, `a1`, `s0`, `ra`) and an 8-instruction **`Hotspot Window`** disassembly (`hotspot_pc - 12 .. hotspot_pc + 16`) with `>` marking the hotspot line — bypassing the 300-line Disasm tab preview cap.

@@ -596,7 +596,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.17) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.18) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -624,7 +624,7 @@ public:
             oss << "Hotspot PC:           0x" << ToHex(hotspot_pc_)
                 << " (hits=" << hotspot_hits_ << "/" << last_frame_steps_
                 << ", raw=0x" << ToHex(hotspot_raw_) << ")\n";
-            if (state_ == SessionState::Running && last_frame_steps_ >= 16u &&
+            if ((state_ == SessionState::Running || state_ == SessionState::Paused) && last_frame_steps_ >= 16u &&
                 hotspot_hits_ * 5u >= last_frame_steps_) {
                 oss << "Stall Hint:           Likely wait/poll loop around 0x" << ToHex(hotspot_pc_) << "\n";
                 oss << "Hotspot Regs:         "
