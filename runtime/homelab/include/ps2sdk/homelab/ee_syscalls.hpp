@@ -206,13 +206,17 @@ public:
             case 0x2F:  // GetThreadId
                 return finish("GetThreadId", current_thread_id_);
             case 0x3C: {  // InitMainThread(gp, stack, stack_size, args, root)
-                // PS2 SDK expects top of stack returned in $v0
-                const u32 stack_top = (a1 != 0u && a2 != 0u) ? (a1 + a2) : 0x01FFFF00u;
+                // PS2 SDK passes stack == 0 or -1 (0xFFFFFFFF) to place the stack at top of EE RAM.
+                const u32 sz = (a2 != 0u && a2 != 0xFFFFFFFFu) ? a2 : 0x00100000u;
+                const u32 stack_top = (a1 != 0u && a1 != 0xFFFFFFFFu)
+                                          ? ((a1 + sz) & ~0xFu)
+                                          : ((kDefaultEeRamSize - 0x100u) & ~0xFu);
+                const u32 stack_base = (stack_top > sz) ? (stack_top - sz) : 0u;
                 EeThreadEntry main_t;
                 main_t.id = 1;
                 main_t.gp = a0;
-                main_t.stack = a1;
-                main_t.stack_size = a2;
+                main_t.stack = stack_base;
+                main_t.stack_size = sz;
                 main_t.running = true;
                 threads_[1] = main_t;
                 current_thread_id_ = 1;

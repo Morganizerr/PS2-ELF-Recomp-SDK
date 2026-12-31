@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.20] - 2027-01-01
+### Fixed
+- **CRITICAL `InitMainThread` (`0x3C`) stack overflow bug**: PS2 SDK `crt0` passes `stack = -1` (`0xFFFFFFFF`) and `stack_size = 0x00100000`. Previously `a1 + a2` wrapped around 32-bit overflow to **`0x000FFFFF`** (1-byte misaligned, right below `.text` at `0x00100000`!), corrupting `$sp` (`0xfff8f`) and `$ra` (`0x12c6`) on `sd/ld` stack frames. Now returns a 16-byte-aligned **`0x01FFFF00`** (top of 32 MB EE RAM) when `stack` is `0` or `0xFFFFFFFF`.
+- Bumped SDK version to `0.9.20` (`versionCode = 47`).
+
 ## [0.9.19] - 2026-12-31
 ### Added
 - **Unaligned PC Guard & Blame Diagnostics**: `HomebrewSession::StepFrame` now traps immediately on any non-4-byte-aligned `PC` (e.g. `0xfff7a` / `0x115f8e`), reporting the exact branch instruction (`last_branch_pc_`) and registers (`ra`, `sp`, `v0`, `v1`) that caused the bad jump instead of sliding through misaligned memory.
