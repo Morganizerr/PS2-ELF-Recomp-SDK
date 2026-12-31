@@ -308,15 +308,44 @@ public:
                                       " dst=0x" + ToHex(d_dst) +
                                       " sz=" + std::to_string(d_sz) +
                                       " attr=0x" + ToHex(d_att);
-                    if (d_src != 0u && (d_src & 0x01FFFFFFu) + 32u <= kDefaultEeRamSize) {
-                        const u32 w0 = ee.Read32(d_src + 0u);
-                        const u32 w1 = ee.Read32(d_src + 4u);
-                        const u32 cid = ee.Read32(d_src + 8u);  // SifCmdHeader.cid
+                    if (d_src != 0u && (d_src & 0x01FFFFFFu) + 40u <= kDefaultEeRamSize) {
+                        const u32 w0  = ee.Read32(d_src + 0u);
+                        const u32 w1  = ee.Read32(d_src + 4u);
+                        const u32 cid = ee.Read32(d_src + 8u);   // SifCmdHeader.cid
                         const u32 opt = ee.Read32(d_src + 12u);
-                        const u32 sid = ee.Read32(d_src + 24u); // SifRpcBindPkt.sid
-                        sum += " hdr=[0x" + ToHex(w0) + ",0x" + ToHex(w1) +
-                               ",cid=0x" + ToHex(cid) + ",opt=0x" + ToHex(opt) +
-                               ",sid=0x" + ToHex(sid) + "]";
+                        const u32 rec = ee.Read32(d_src + 16u);  // SifRpcBindPkt.rec_id
+                        const u32 pkt = ee.Read32(d_src + 20u);  // SifRpcBindPkt.pkt_addr
+                        const u32 rid = ee.Read32(d_src + 24u);  // SifRpcBindPkt.rpc_id
+                        const u32 cli = ee.Read32(d_src + 28u);  // SifRpcBindPkt.client
+                        const u32 sid = ee.Read32(d_src + 32u);  // SifRpcBindPkt.sid
+                        sum += " cid=0x" + ToHex(cid) +
+                               " opt=0x" + ToHex(opt) +
+                               " rec=0x" + ToHex(rec) +
+                               " pkt=0x" + ToHex(pkt) +
+                               " rid=0x" + ToHex(rid) +
+                               " cli=0x" + ToHex(cli) +
+                               " sid=0x" + ToHex(sid) +
+                               " hdr=[0x" + ToHex(w0) + ",0x" + ToHex(w1) + "]";
+
+                        // Handle documented PS2 SIF_CMD_BIND_RPC (0x80000009)
+                        if (cid == 0x80000009u && cli != 0u && (cli & 3u) == 0u) {
+                            const u32 cli_phys = cli & 0x01FFFFFFu;
+                            if (cli_phys + 0x28u <= kDefaultEeRamSize) {
+                                // Populate SifRpcClientData.server (offset +0x24) with non-zero HLE handle
+                                const u32 srv_handle = 0x80010000u | (sid & 0xFFFFu);
+                                ee.Write32(cli + 0x24u, srv_handle);
+                                const u32 sema_id = ee.Read32(cli + 0x08u);
+                                if (auto it = semas_.find(static_cast<i32>(sema_id)); it != semas_.end()) {
+                                    if (it->second.count < it->second.max_count) {
+                                        ++it->second.count;
+                                    }
+                                }
+                                sum += " -> BIND_OK(srv=0x" + ToHex(srv_handle) + ")";
+                                Log("SIF", "Bound RPC sid=0x" + ToHex(sid) +
+                                               " client=0x" + ToHex(cli) +
+                                               " sema=" + std::to_string(sema_id));
+                            }
+                        }
                     }
                     last_sif_dma_summary_ = std::move(sum);
                 }

@@ -6,6 +6,12 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.22] - 2027-01-01
+### Added
+- **`SIF_CMD_BIND_RPC` (`0x80000009`) HLE Reply**: inside `SifSetDma` (`0x77`), decodes the full documented PS2 `SifRpcBindPkt` (`rec_id`, `pkt_addr`, `rpc_id`, `client`, `sid`), populates `SifRpcClientData.server` (`client + 0x24`) with a valid handle (`0x80010000 | sid`), and signals `SifRpcClientData.hdr.sema_id` (`client + 0x08`) to unblock `sceSifBindRpc`.
+- Logs exact `BIND_OK(srv=0x...)` status inside `Last SifSetDma:`.
+- Bumped SDK version to `0.9.22` (`versionCode = 49`).
+
 ## [0.9.21] - 2027-01-01
 ### Added
 - **`SifSetDma` (`0x77`) Packet & `SifCmdHeader` Inspector**: logs real `SifDmaTransfer` descriptor (`len`, `src`, `dst`, `sz`, `attr`) and `SifCmdHeader` (`cid`, `opt`, `sid`) in `Last SifSetDma:` inside `FormatStatusReport()` and the Preview telemetry panel so we can implement exact PS2 SIF RPC bind/call replies (`sceSifBindRpc`) next.
