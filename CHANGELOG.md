@@ -6,6 +6,12 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.19] - 2026-12-31
+### Added
+- **Unaligned PC Guard & Blame Diagnostics**: `HomebrewSession::StepFrame` now traps immediately on any non-4-byte-aligned `PC` (e.g. `0xfff7a` / `0x115f8e`), reporting the exact branch instruction (`last_branch_pc_`) and registers (`ra`, `sp`, `v0`, `v1`) that caused the bad jump instead of sliding through misaligned memory.
+- **Caller Window (`ra`)**: prints 7 decoded instructions around `$ra` right below `Hotspot Window` so helper functions like `0x104260` immediately expose their caller loop (e.g. `0x104ad8`).
+- Bumped SDK version to `0.9.19` (`versionCode = 46`).
+
 ## [0.9.18] - 2026-12-31
 ### Fixed
 - **Show `Hotspot Window` & `Hotspot Regs` when `PAUSED`**: previously `FormatStatusReport()` only printed `Stall Hint`, `Hotspot Regs`, and the 8-instruction `Hotspot Window` when `state_ == Running`, hiding them whenever the user paused before pressing **Copy**.

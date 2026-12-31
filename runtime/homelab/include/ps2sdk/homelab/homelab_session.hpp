@@ -474,6 +474,19 @@ public:
         std::size_t sampled = 0;
         while (steps < max_steps && state_ == SessionState::Running) {
             const u32 pc = ee_.GetPc();
+            if ((pc & 3u) != 0u) {
+                SetError("ERROR", "Unaligned PC=0x" + ToHex(pc) +
+                                      " (from branch PC=0x" + ToHex(last_branch_pc_) +
+                                      " '" + mips::R5900Decoder::Disassemble(last_branch_pc_, last_branch_raw_) + "'" +
+                                      ", ra=0x" + ToHex(ee_.GetGprU32(31)) +
+                                      ", sp=0x" + ToHex(ee_.GetGprU32(29)) +
+                                      ", v0=0x" + ToHex(ee_.GetGprU32(2)) +
+                                      ", v1=0x" + ToHex(ee_.GetGprU32(3)) + ")");
+                state_ = SessionState::Error;
+                perf_.EndSession();
+                ok = false;
+                break;
+            }
             if (pc == 0xFFFFFFFCu) {
                 Log("RUNTIME", "Program returned cleanly to sentinel RA after " +
                                    std::to_string(instructions_executed_) + " insns");
@@ -520,6 +533,8 @@ public:
             }
 
             if (was_branch_pending) {
+                last_branch_pc_ = pc - 4u;
+                last_branch_raw_ = ee_.Read32(last_branch_pc_);
                 ee_.ClearBranchState();
                 ee_.SetPc(pending_target);
             } else {
@@ -596,7 +611,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.18) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.19) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -642,6 +657,17 @@ public:
                     oss << ((addr == hotspot_pc_) ? "  > 0x" : "    0x")
                         << ToHex(addr) << ": "
                         << mips::R5900Decoder::Disassemble(addr, word) << "\n";
+                }
+                const GuestAddress ra_val = ee_.GetGprU32(31);
+                if (ra_val >= 16u && (ra_val & 3u) == 0u && ra_val != 0xFFFFFFFCu) {
+                    oss << "Caller Window (ra=0x" << ToHex(ra_val) << "):\n";
+                    for (u32 i = 0; i < 7u; ++i) {
+                        const GuestAddress addr = (ra_val - 12u) + i * 4u;
+                        const u32 word = ee_.Read32(addr);
+                        oss << ((addr == ra_val) ? "  > 0x" : "    0x")
+                            << ToHex(addr) << ": "
+                            << mips::R5900Decoder::Disassemble(addr, word) << "\n";
+                    }
                 }
             }
         }
@@ -731,6 +757,8 @@ private:
     u32 hotspot_pc_ = 0;
     u32 hotspot_raw_ = 0;
     u32 hotspot_hits_ = 0;
+    GuestAddress last_branch_pc_ = 0;
+    u32 last_branch_raw_ = 0;
     std::size_t last_frame_steps_ = 0;
     std::deque<std::string> recent_syscalls_;
     bool elf_loaded_ = false;
