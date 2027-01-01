@@ -41,11 +41,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.util.concurrent.Executors
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.7.1).
+ * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.12.0).
  * Neutral matte-charcoal desktop chrome inspired by Visual Studio / Windows 11 Dark.
  * Zero colored UI accents on chrome; color is reserved exclusively for syntax highlighting
  * inside code panes. Includes real dropdown PopupMenus, one-tap Copy buttons,
@@ -120,9 +123,12 @@ class MainActivity : AppCompatActivity() {
     private var lastExportText: String = ""
     private var lastTrapsReport: String = ""
     private var pendingProjectCpp: String = ""
+    private var pendingProjectTitle: String = ""
+    private var pendingProjectBootElfName: String = ""
+    private var pendingProjectSlug: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.11.4"
+    private var sdkVer: String = "0.12.0"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -772,7 +778,7 @@ class MainActivity : AppCompatActivity() {
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "Open ISO / BIN / ELF...")
             menu.add(0, 2, 1, "Export C++20 (.cpp)...")
-            menu.add(0, 3, 2, "Export CMake Project (.zip)...")
+            menu.add(0, 3, 2, "Export Android Native Port (.zip)...")
             menu.add(0, 4, 3, "Export Traps Report (.txt)...")
             menu.add(0, 5, 4, "Reset to Demo ELF")
             setOnMenuItemClickListener { item ->
@@ -1445,27 +1451,81 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class ProjectZipStats(
+        val regionFunctions: Int,
+        val filesWritten: Int,
+        val uncompressedBytes: Long
+    )
+
+    private data class GeneratedRegion(val name: String, val body: String)
+
     private fun exportProjectZip() {
-        val path = selectedFilePath
-        showSingleLoading("Export CMake Project", "Generating split C++20 regions & CMakeLists.txt...")
+        val inputPath = selectedFilePath
+        val title = selectedGameTitle.ifBlank { "PS2 Native Port" }
+        val selectedElfName = selectedBootElfName
+        showSingleLoading(
+            "Export Android Native Port",
+            "Translating the selected ELF and preparing a self-contained ARM64 project..."
+        )
         worker.execute {
-            val generated = nativeExportCpp(path)
-            if (generated.startsWith("Error:")) {
-                runOnUiThread { showSingleMessage("Project Export Error", generated) }
-                return@execute
-            }
-            val report = if (lastTrapsReport.isNotEmpty()) lastTrapsReport else nativeInspectTab(path, 3)
-            lastTrapsReport = report
-            pendingProjectCpp = generated
-            runOnUiThread {
-                val slug = makeProjectSlug()
-                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/zip"
-                    putExtra(Intent.EXTRA_TITLE, "${slug}_cmake_v$sdkVer.zip")
+            try {
+                var elfPath = inputPath
+                var bootElfName = selectedElfName
+
+                // ISO/BIN inputs are supported directly: extract SYSTEM.CNF's BOOT2 ELF first.
+                // An empty path keeps the built-in clean-room demo export available.
+                if (inputPath.isNotBlank() && selectedElfName.isBlank()) {
+                    val extractedElf = File(cacheDir, "native_port_boot2.elf")
+                    val extraction = nativeExtractBootElf(inputPath, extractedElf.absolutePath)
+                    if (extraction.startsWith("Error:") || !extractedElf.isFile || extractedElf.length() == 0L) {
+                        runOnUiThread {
+                            showSingleMessage(
+                                "Native Port Export Error",
+                                "Could not extract BOOT2 from the selected ISO/BIN.\n$extraction"
+                            )
+                        }
+                        return@execute
+                    }
+                    val parts = extraction.split("|", limit = 2)
+                    elfPath = extractedElf.absolutePath
+                    bootElfName = parts.getOrNull(1)?.trim().orEmpty().ifBlank { "BOOT2.ELF" }
                 }
-                @Suppress("DEPRECATION")
-                startActivityForResult(intent, REQ_SAVE_PROJECT_ZIP)
+
+                val generated = nativeExportCpp(elfPath)
+                if (generated.startsWith("Error:")) {
+                    runOnUiThread { showSingleMessage("Native Port Export Error", generated) }
+                    return@execute
+                }
+
+                val report = nativeInspectTab(elfPath, 3)
+                if (report.startsWith("ELF Error:") || report.startsWith("Error:")) {
+                    runOnUiThread { showSingleMessage("Analysis Report Error", report) }
+                    return@execute
+                }
+
+                pendingProjectCpp = generated
+                pendingProjectTitle = title
+                pendingProjectBootElfName = bootElfName.ifBlank { "demo_cleanroom.elf" }
+                pendingProjectSlug = title.lowercase()
+                    .replace(Regex("[^a-z0-9]+"), "_")
+                    .trim('_')
+                    .ifEmpty { "ps2_native_port" }
+                lastTrapsReport = report
+
+                runOnUiThread {
+                    updateTrapsFromReport(report)
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/zip"
+                        putExtra(Intent.EXTRA_TITLE, "${pendingProjectSlug}_android_native_v${sdkVer}.zip")
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQ_SAVE_PROJECT_ZIP)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    showSingleMessage("Native Port Export Error", e.message ?: "Unknown export error")
+                }
             }
         }
     }
@@ -1478,138 +1538,231 @@ class MainActivity : AppCompatActivity() {
             .ifEmpty { "ps2_game" }
     }
 
-    private fun writeProjectZip(uri: Uri, cppSource: String, trapsReport: String): Pair<Int, Long> {
-        val slug = makeProjectSlug()
-        val declRegex = Regex("^void\\s+(region_[0-9a-fA-F]+)\\s*\\(", RegexOption.MULTILINE)
-        val regionNames = declRegex.findAll(cppSource).map { it.groupValues[1] }.distinct().toList()
-
-        // Split cppSource cleanly on `void region_` boundaries into ~1500-line chunks
-        val chunks = mutableListOf<String>()
-        val current = StringBuilder()
-        var currentLines = 0
-        for (line in cppSource.lineSequence()) {
-            if (line.startsWith("void region_") && currentLines >= 1500) {
-                chunks.add(current.toString())
-                current.clear()
-                currentLines = 0
+    private fun cppString(value: String): String = buildString {
+        append('"')
+        value.forEach { ch ->
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(ch)
             }
-            current.append(line).append('\n')
-            currentLines++
         }
-        if (current.isNotEmpty()) chunks.add(current.toString())
-        if (chunks.isEmpty()) chunks.add(cppSource)
+        append('"')
+    }
 
+    private fun jsonString(value: String): String = buildString {
+        append('"')
+        value.forEach { ch ->
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+            }
+        }
+        append('"')
+    }
+
+    private fun extractGeneratedRegions(cppSource: String): List<GeneratedRegion> {
+        val pattern = Regex(
+            "(?m)^void\\s+(region_[0-9a-fA-F]+)\\s*\\(ps2sdk::ee::EeRuntime&\\s*ee\\)\\s*\\{"
+        )
+        val matches = pattern.findAll(cppSource).toList()
+        if (matches.isEmpty()) {
+            throw IllegalStateException("The recompiler output contains no region_* functions; ZIP export was stopped.")
+        }
+        val namespaceEnd = Regex("(?m)^}\\s*//\\s*namespace ps2_game\\s*$")
+            .findAll(cppSource).lastOrNull()?.range?.first ?: cppSource.length
+        return matches.mapIndexed { index, match ->
+            val end = if (index + 1 < matches.size) matches[index + 1].range.first else namespaceEnd
+            val body = cppSource.substring(match.range.first, end).trim()
+            if (!body.endsWith("}")) {
+                throw IllegalStateException("Generated region ${match.groupValues[1]} has an incomplete function body.")
+            }
+            GeneratedRegion(match.groupValues[1], body)
+        }
+    }
+
+    private fun writeProjectZip(uri: Uri, cppSource: String, trapsReport: String): ProjectZipStats {
+        val slug = pendingProjectSlug.ifBlank { makeProjectSlug() }
+        val title = pendingProjectTitle.ifBlank { selectedGameTitle.ifBlank { slug } }
+        val elfName = pendingProjectBootElfName.ifBlank { selectedBootElfName.ifBlank { "demo_cleanroom.elf" } }
+        val regions = extractGeneratedRegions(cppSource)
+        val translated = Regex("Translated:\\s*(\\d+)").find(trapsReport)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val unsupported = Regex("Unsupported:\\s*(\\d+)").find(trapsReport)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val gameId = slug.uppercase().replace(Regex("[^A-Z0-9_]+"), "_").trim('_').ifBlank { "PS2_GAME" }
+
+        var filesWritten = 0
         var totalBytes = 0L
-        contentResolver.openOutputStream(uri)?.use { rawOut ->
-            ZipOutputStream(rawOut).use { zos ->
-                fun putText(entryPath: String, content: String) {
-                    val data = content.toByteArray(Charsets.UTF_8)
-                    zos.putNextEntry(ZipEntry("$slug/$entryPath"))
+        val rawOut = contentResolver.openOutputStream(uri)
+            ?: throw IllegalStateException("The selected destination did not provide an output stream.")
+
+        rawOut.use { stream ->
+            ZipOutputStream(BufferedOutputStream(stream)).use { zos ->
+                fun putBytes(path: String, data: ByteArray) {
+                    zos.putNextEntry(ZipEntry(path))
                     zos.write(data)
                     zos.closeEntry()
+                    filesWritten++
                     totalBytes += data.size
                 }
 
-                // Split region files
-                val regionFiles = mutableListOf<String>()
-                chunks.forEachIndexed { idx, body ->
-                    val name = "src/regions/region_%04d.cpp".format(idx + 1)
-                    regionFiles.add(name)
-                    val wrapped = buildString {
-                        append("// Auto-generated by PS2 ELF Recomp SDK v$sdkVer\n")
-                        append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n")
-                        append("#include <cmath>\n\n")
-                        append("namespace ps2_game {\n")
-                        append(body)
-                        if (!body.contains("}  // namespace ps2_game") && !body.contains("} // namespace ps2_game")) {
-                            append("\n}  // namespace ps2_game\n")
+                fun putText(path: String, content: String) = putBytes(path, content.toByteArray(Charsets.UTF_8))
+
+                // Copy the complete, self-contained Android/NDK template bundled with the SDK.
+                ZipInputStream(BufferedInputStream(assets.open("native_port_template.zip"))).use { input ->
+                    var entry = input.nextEntry
+                    val buffer = ByteArray(64 * 1024)
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            zos.putNextEntry(ZipEntry(entry.name))
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count <= 0) break
+                                zos.write(buffer, 0, count)
+                                totalBytes += count
+                            }
+                            zos.closeEntry()
+                            filesWritten++
                         }
+                        input.closeEntry()
+                        entry = input.nextEntry
                     }
-                    putText(name, wrapped)
                 }
 
-                // include/regions.hpp
-                val header = buildString {
+                // Keep each generated region function intact in its own translation unit.
+                val declarations = buildString {
                     append("#pragma once\n\n")
                     append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n\n")
                     append("namespace ps2_game {\n")
-                    regionNames.forEach { fn ->
-                        append("void $fn(ps2sdk::ee::EeRuntime& ee);\n")
-                    }
+                    regions.forEach { append("void ${it.name}(ps2sdk::ee::EeRuntime& ee);\n") }
                     append("}  // namespace ps2_game\n")
                 }
-                putText("include/regions.hpp", header)
+                putText("app/src/main/cpp/generated/include/regions.hpp", declarations)
 
-                // src/main.cpp
-                val entryFn = regionNames.firstOrNull() ?: "region_100000"
-                val mainCpp = buildString {
-                    append("#include \"regions.hpp\"\n")
-                    append("#include <iostream>\n\n")
-                    append("int main() {\n")
-                    append("    ps2sdk::ee::EeRuntime ee;\n")
-                    append("    std::cout << \"PS2 Recomp Project: $slug (SDK v$sdkVer)\\n\";\n")
-                    append("    // Entry region stub — connect runtime subsystems (DMAC/GS/VIF/Vulkan) here.\n")
-                    append("    ps2_game::$entryFn(ee);\n")
-                    append("    return 0;\n")
-                    append("}\n")
+                val configHeader = buildString {
+                    append("#pragma once\n#include <cstddef>\n#include <cstdint>\n\n")
+                    append("namespace ps2_game::config {\n")
+                    append("inline constexpr const char* kGameId = ${cppString(gameId)};\n")
+                    append("inline constexpr const char* kGameTitle = ${cppString(title)};\n")
+                    append("inline constexpr const char* kBootElfName = ${cppString(elfName)};\n")
+                    append("inline constexpr std::size_t kRegionFunctionCount = ${regions.size}u;\n")
+                    append("inline constexpr std::uint64_t kTranslatedInstructions = ${translated}ull;\n")
+                    append("inline constexpr std::uint64_t kUnsupportedInstructions = ${unsupported}ull;\n")
+                    append("}  // namespace ps2_game::config\n")
                 }
-                putText("src/main.cpp", mainCpp)
+                putText("app/src/main/cpp/generated/include/game_config.hpp", configHeader)
 
-                // CMakeLists.txt
-                val cmake = buildString {
-                    append("cmake_minimum_required(VERSION 3.20)\n")
-                    append("project(${slug}_recomp LANGUAGES CXX)\n\n")
-                    append("set(CMAKE_CXX_STANDARD 20)\n")
-                    append("set(CMAKE_CXX_STANDARD_REQUIRED ON)\n\n")
-                    append("add_executable(${slug}_recomp\n")
-                    append("    src/main.cpp\n")
-                    regionFiles.forEach { rf -> append("    $rf\n") }
-                    append(")\n\n")
-                    append("target_include_directories(${slug}_recomp PRIVATE\n")
-                    append("    \${CMAKE_CURRENT_SOURCE_DIR}/include\n")
-                    append("    # Point to PS2-ELF-Recomp-SDK runtime/ee/include here\n")
-                    append(")\n")
+                regions.forEachIndexed { index, region ->
+                    val source = buildString {
+                        append("// Static recompilation output generated by PS2 ELF Recomp SDK v$sdkVer\n")
+                        append("// Region function: ${region.name}\n")
+                        append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n")
+                        append("#include <cmath>\n\n")
+                        append("namespace ps2_game {\n")
+                        append(region.body)
+                        append("\n}  // namespace ps2_game\n")
+                    }
+                    putText("app/src/main/cpp/generated/regions/region_%04d.cpp".format(index + 1), source)
                 }
-                putText("CMakeLists.txt", cmake)
 
-                // project.json
-                val safeTitle = (if (selectedGameTitle.isNotBlank()) selectedGameTitle else slug).replace("\"", "\\\"")
-                val safeElf = selectedBootElfName.replace("\"", "\\\"")
-                val json = buildString {
+                val toml = buildString {
+                    append("[game]\n")
+                    append("id = \"$gameId\"\n")
+                    append("title = \"${title.replace("\\", "\\\\").replace("\"", "\\\"")}\"\n")
+                    append("region = \"UNKNOWN\"\n\n")
+                    append("[elf]\npath = \"assets/boot.elf\"\nentry_point = \"0x00000000\"\n\n")
+                    append("[recompiler]\nexecution_mode = \"native\"\nstrict_unsupported_traps = true\n\n")
+                    append("[runtime]\ntarget_abi = \"arm64-v8a\"\ngraphics_api = \"vulkan\"\n")
+                    append("\n# This profile records export metadata; it does not imply full PS2 compatibility.\n")
+                }
+                putText("config/game.toml", toml)
+                putText("reports/traps_report.txt", trapsReport)
+
+                val metadata = buildString {
                     append("{\n")
-                    append("  \"sdk_version\": \"$sdkVer\",\n")
-                    append("  \"project_slug\": \"$slug\",\n")
-                    append("  \"game_title\": \"$safeTitle\",\n")
-                    append("  \"boot_elf\": \"$safeElf\",\n")
-                    append("  \"region_files\": ${chunks.size},\n")
-                    append("  \"region_functions\": ${regionNames.size},\n")
-                    append("  \"translated_instructions\": \"$lastTranslatedCount\",\n")
-                    append("  \"unsupported_traps\": \"$lastTrapCount\"\n")
+                    append("  \"sdk_version\": ${jsonString(sdkVer)},\n")
+                    append("  \"project_slug\": ${jsonString(slug)},\n")
+                    append("  \"game_title\": ${jsonString(title)},\n")
+                    append("  \"boot_elf_name\": ${jsonString(elfName)},\n")
+                    append("  \"target_abi\": \"arm64-v8a\",\n")
+                    append("  \"region_functions\": ${regions.size},\n")
+                    append("  \"translated_instructions\": $translated,\n")
+                    append("  \"unsupported_instruction_markers\": $unsupported,\n")
+                    append("  \"native_project_build_scaffold\": true,\n")
+                    append("  \"gameplay_verified\": false,\n")
+                    append("  \"commercial_game_assets_embedded\": false\n")
                     append("}\n")
                 }
-                putText("project.json", json)
+                putText("reports/project.json", metadata)
 
-                // README.md
-                val readme = buildString {
-                    append("# $safeTitle — Recompiled Project (SDK v$sdkVer)\n\n")
-                    append("- Boot ELF: `$safeElf`\n")
-                    append("- Split region files: `${chunks.size}` (`src/regions/region_*.cpp`)\n")
-                    append("- Functions declared: `${regionNames.size}` (`include/regions.hpp`)\n")
-                    append("- Traps report: `reports/traps_report.txt`\n\n")
-                    append("## Build\n")
-                    append("Point `CMakeLists.txt` include path to your local `PS2-ELF-Recomp-SDK/runtime/ee/include`, then:\n")
-                    append("```bash\n")
-                    append("cmake -B build -DCMAKE_BUILD_TYPE=Release\n")
-                    append("cmake --build build -j\n")
-                    append("```\n")
-                }
+                val readme = """# ${title} — Android Native Recompilation Project
+
+Generated by PS2 ELF Recomp SDK v$sdkVer.
+
+## Included
+
+- Generated C++ region functions: ${regions.size}
+- Translated instruction count reported by analyzer: $translated
+- Unsupported instruction markers: $unsupported
+- Self-contained C++ runtime source subset and Android NDK/CMake project
+- GitHub Actions workflow to build an `arm64-v8a` debug APK
+- Analysis report: `reports/traps_report.txt`
+
+## Build on GitHub
+
+1. Create a new GitHub repository and push the contents of this archive to its root.
+2. Open the **Actions** tab and run the `Build generated Android native port` workflow, or push to `main` / `master`.
+3. Download the `native-port-arm64-debug-apk` artifact.
+
+Local build (JDK 17, Android SDK, NDK 26.3.11579264, CMake 3.22.1, Gradle 8.7):
+
+```bash
+gradle :app:assembleDebug --no-daemon
+```
+
+## Important compatibility status
+
+This archive is a self-contained **native Android build scaffold** containing generated C++ and the SDK runtime source subset. It is not yet a verified playable HMSTH/PS2 port. Generated functions still depend on the current `EeRuntime` semantic helpers; `DispatchCall` may fall back to the interpreter, and unsupported instruction markers remain. Complete EE/IOP services, IRX loading and module ABI, CDVD asset access, VU microprogram execution, GS rendering, SPU2 audio, native function dispatch, and the Android game loop before claiming gameplay compatibility.
+
+No commercial disc image, BOOT ELF binary, BIOS, or extracted game assets are embedded. Use assets legally obtained from your own disc and add the required runtime extraction/loading code before gameplay testing.
+
+## Source layout
+
+- `app/src/main/cpp/generated/` — translated region C++ and game metadata headers
+- `app/src/main/cpp/ps2sdk_runtime/` — bundled runtime/compiler support sources from the MIT-licensed SDK
+- `app/src/main/cpp/CMakeLists.txt` — Android NDK and host smoke-build configuration
+- `config/game.toml` — per-game profile
+- `reports/` — unsupported instruction and project metadata reports
+"""
                 putText("README.md", readme)
 
-                // reports/traps_report.txt
-                putText("reports/traps_report.txt", trapsReport)
+                val status = """# Porting Status — ${title}
+
+| Gate | Export status |
+|---|---|
+| ELF32 analysis | Performed by the SDK exporter |
+| Static C++ source generation | Generated for ${regions.size} region function(s) |
+| Native ARM64 build project | Included; compile must be verified in GitHub Actions |
+| Direct ARM64 instruction lowering | Not complete; generated C++ calls runtime semantic helpers |
+| Complete IOP/IRX and LOADFILE | Not complete for all game dependencies |
+| Complete VU0/VU1 microprogram execution | Not complete |
+| Complete GS/Vulkan renderer | Not verified |
+| SPU2 Android audio output | Not verified |
+| Game assets and disc runtime | Not embedded; must be integrated from user's own media |
+| Retail-game boot/gameplay | Not verified |
+
+Unsupported instructions reported: $unsupported. Do not replace these with NOPs. Implement semantics or add verified game-specific handling, then rerun analysis and tests.
+"""
+                putText("PORTING_STATUS.md", status)
             }
         }
-        return chunks.size to totalBytes
+        return ProjectZipStats(regions.size, filesWritten, totalBytes)
     }
 
     private fun showSingleMessage(title: String, message: String) {
@@ -1704,18 +1857,20 @@ class MainActivity : AppCompatActivity() {
         } else if (requestCode == REQ_SAVE_PROJECT_ZIP) {
             val cpp = pendingProjectCpp
             val report = lastTrapsReport
-            showSingleLoading("Writing Project ZIP", "Packing split C++20 regions, CMakeLists.txt & traps report...")
+            showSingleLoading("Writing Android Native ZIP", "Packing generated C++, runtime sources, Gradle project, CMake and reports...")
             worker.execute {
                 try {
-                    val (chunkCount, totalBytes) = writeProjectZip(uri, cpp, report)
+                    val result = writeProjectZip(uri, cpp, report)
                     runOnUiThread {
                         showSingleMessage(
-                            "CMake Project Exported",
-                            "Saved multi-file project archive (${formatSize(totalBytes)} uncompressed)\n" +
-                                "• Split C++20 files: $chunkCount\n" +
-                                "• Includes: CMakeLists.txt, include/regions.hpp, src/main.cpp, project.json, reports/traps_report.txt"
+                            "Android Native Port ZIP Exported",
+                            "Saved self-contained Android/NDK project (${formatSize(result.uncompressedBytes)} uncompressed).\n" +
+                                "• Generated region functions: ${result.regionFunctions}\n" +
+                                "• Files written: ${result.filesWritten}\n" +
+                                "• Includes runtime sources, CMake, Gradle app, GitHub Actions workflow, and reports.\n\n" +
+                                "Important: the native project scaffold is generated, but playable PS2 game compatibility is not yet verified. Review PORTING_STATUS.md."
                         )
-                        updateStatusBar("Exported project .zip")
+                        updateStatusBar("Exported Android native ZIP")
                     }
                 } catch (e: Exception) {
                     runOnUiThread { showSingleMessage("Project Export Error", "Error writing zip: ${e.message}") }

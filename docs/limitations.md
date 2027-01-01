@@ -1,4 +1,4 @@
-# Current Limitations — v0.10.1
+# Current Limitations — v0.12.0
 
 1. **Not a general PS2 emulator.** Homebrew Lab is a validation harness for selected runtime and recompilation stages.
 2. **Native code generation is incomplete.** The current C++ backend emits functions that call `EeRuntime` semantic helpers. Compiling that C++ for ARM64 does not make it a direct/self-contained R5900-to-ARM64 translator.

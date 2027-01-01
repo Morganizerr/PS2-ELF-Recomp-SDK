@@ -1,3 +1,22 @@
+## [0.12.0] - 2027-01-02
+
+### Added
+- Added **Export Android Native Port (.zip)** to the Android app.
+- ISO/BIN input is routed through BOOT2 extraction before C++ export.
+- Added an embedded, self-contained Gradle/Android NDK/CMake template with the SDK-owned runtime/compiler subset.
+- Generated region functions are split into separate C++ translation units and accompanied by game metadata, unsupported-instruction report, project status, README, and a GitHub Actions APK workflow.
+- Added reference-source audit and explicit third-party licensing notes.
+
+### Fixed
+- Added the ELF ISO extractor header dependency to the exported project template.
+- Corrected static project generator version metadata to 0.12.0.
+
+### Verification boundaries
+- Host SDK Release build with tests disabled: PASS.
+- Export template host CMake smoke-build using a synthetic region: PASS.
+- Android Gradle/NDK build, GoogleTest suite, and retail-game gameplay: NOT VERIFIED in this environment.
+- The generated archive is a buildable native Android project scaffold, not a claim that a retail PS2 game is already playable.
+
 ## [0.11.4] - 2027-01-01
 ### Added
 - Added `Hotspot Args:` safe 24-byte ASCII peek for `a0`/`a1` and `a2` register display in `Hotspot Regs` to diagnose string/memory comparison loops (such as `0x116724` called from `0x109478`).
