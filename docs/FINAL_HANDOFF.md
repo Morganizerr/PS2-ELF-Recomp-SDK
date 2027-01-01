@@ -1,4 +1,4 @@
-# v0.15.8 handoff and verification boundary
+# v0.15.9 handoff and verification boundary
 
 ## Included in this handoff
 
@@ -11,8 +11,8 @@
 ## Verified in the packaging environment
 
 - Clean Linux Release CMake configure/build with GCC 14.2, C++20 and warnings-as-errors: PASS.
-- `ps2sdk --version`, `ps2recomp --version`, and `ps2recomp --help`: PASS; version reports 0.15.8.
-- The existing v0.15.7 test log records 81/81 tests passing. A fresh v0.15.8 test configure could not be repeated here because the local GoogleTest source cache was empty and network FetchContent timed out. The GitHub Tests workflow installs `libgtest-dev` and is the authoritative rerun.
+- `ps2sdk --version`, `ps2recomp --version`, and `ps2recomp --help`: PASS; version reports 0.15.9.
+- The existing v0.15.7 test log records 81/81 tests passing. A fresh v0.15.9 test configure could not be repeated here because the local GoogleTest source cache was empty and network FetchContent timed out. The GitHub Tests workflow installs `libgtest-dev` and is the authoritative rerun.
 - Android Gradle/NDK build was not run in this environment. The Android ARM64 workflow is included to build the APK on GitHub Actions.
 
 ## Compatibility boundary

@@ -52,8 +52,8 @@ For failures, attach the complete GitHub Actions log and the app's Homebrew Lab 
 cd ~/PS2-ELF-Recomp-SDK
 rm -rf ~/ps2sdk_tmp
 mkdir -p ~/ps2sdk_tmp
-unzip -o ~/storage/downloads/PS2-ELF-Recomp-SDK-v0.15.8.zip -d ~/ps2sdk_tmp
-cp -rf ~/ps2sdk_tmp/PS2-ELF-Recomp-SDK-v0.15.8/. .
+unzip -o ~/storage/downloads/PS2-ELF-Recomp-SDK-v0.15.9.zip -d ~/ps2sdk_tmp
+cp -rf ~/ps2sdk_tmp/PS2-ELF-Recomp-SDK-v0.15.9/. .
 rm -rf ~/ps2sdk_tmp
 ```
 

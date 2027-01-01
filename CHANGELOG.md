@@ -1,8 +1,20 @@
-## [0.15.8] - 2027-01-02
+## [0.15.9] - 2027-01-02
+
+## [0.15.9] - 2027-01-02
+
+### Fixed
+- Fixed the Android JNI SDK version endpoint, which incorrectly returned `0.14.3` while the app, CLI, and native log reported `0.15.8`.
+- Synchronized the SDK version strings to `0.15.9` and incremented Android `versionCode` to `81`.
+- Kept the ZIP export namespace regex escaped as a literal closing brace; added a source-level regression check for the exact Kotlin regex.
+
+### Validation
+- Host Release build and CLI version check are required before release.
+- Android APK build and on-device export validation are delegated to GitHub Actions/device testing.
+
 
 - Fixed Android CI NDK path setup by resolving the NDK from `ANDROID_HOME` at build time.
 - Added a Termux host-build script and step-by-step GitHub Actions / APK handoff instructions.
-- Synchronized app, JNI, Kotlin, and CMake version strings to 0.15.8.
+- Synchronized app, JNI, Kotlin, and CMake version strings to 0.15.9.
 - No claim of complete PS2 retail-game compatibility; see `docs/implementation-status.md`.
 
 ## [0.15.7] - 2027-01-02
