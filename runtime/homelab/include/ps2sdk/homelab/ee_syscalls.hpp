@@ -278,6 +278,8 @@ public:
             case 0x61:  // EnableCache
             case 0x62:  // DisableCache
                 return finish(id == 0x61 ? "EnableCache" : "DisableCache", 0);
+            case 0x6B:  // sceSifStopDma
+                return finish("SifStopDma", 0);
             case 0x64:  // FlushCache(mode)
             case 0x68:  // iFlushCache(mode)
                 return finish(id == 0x64 ? "FlushCache" : "iFlushCache", 0);
@@ -421,6 +423,7 @@ public:
     [[nodiscard]] i32 LastExitCode() const noexcept { return last_exit_code_; }
     [[nodiscard]] std::size_t ThreadCount() const noexcept { return threads_.size(); }
     [[nodiscard]] std::size_t SemaCount() const noexcept { return semas_.size(); }
+    [[nodiscard]] const std::unordered_map<i32, EeIntcHandlerEntry>& DmacHandlers() const noexcept { return dmac_handlers_; }
 
 private:
     void Log(const std::string& cat, const std::string& msg) {

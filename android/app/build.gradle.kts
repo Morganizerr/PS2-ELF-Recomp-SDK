@@ -12,8 +12,8 @@ android {
         applicationId = "com.ps2recomp.sdk"
         minSdk = 26
         targetSdk = 34
-        versionCode = 51
-        versionName = "0.9.24"
+        versionCode = 52
+        versionName = "0.9.25"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

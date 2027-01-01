@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.25] - 2027-01-01
+### Added
+- Handled documented PS2 EE syscall `0x6B` (`sceSifStopDma`) returning `0` (eliminates the 2 missed syscalls seen at `PC=0x001023b4` in `v0.9.24` S9+ telemetry).
+- Added `DMAC Handlers:` (`ch`, handler PC, `arg`) diagnostic line to `FormatStatusReport()` and the Game Preview live telemetry panel to inspect the registered `SIF0` (`ch=5`) command handler before dispatching genuine IOP->EE `SIF_CMD_SET_SREG` replies.
+
 ## [0.9.24] - 2027-01-01
 ### Added
 - Handled documented PS2 EE syscall `0x7C` (`Deci2Call`) returning `-1` when no DECI2 host debugger is attached (eliminates the 3 missed syscalls seen at `PC=0x00102514` in `v0.9.23` S9+ telemetry).
