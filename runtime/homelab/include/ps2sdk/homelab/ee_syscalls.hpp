@@ -206,8 +206,46 @@ public:
                     return finish("ChangeThreadPriority", static_cast<u32>(prev));
                 }
                 return finish("ChangeThreadPriority", 0);
+            case 0x2B:  // RotateThreadReadyQueue
+            case 0x2C:  // iRotateThreadReadyQueue
+                return finish("RotateThreadReadyQueue", 0);
             case 0x2F:  // GetThreadId
                 return finish("GetThreadId", current_thread_id_);
+            case 0x30:  // ReferThreadStatus(tid, ee_thread_status_t*)
+            case 0x31: {  // iReferThreadStatus
+                const u32 tid = (a0 == 0u) ? current_thread_id_ : a0;
+                const auto it = threads_.find(tid);
+                if (it == threads_.end()) {
+                    return finish("ReferThreadStatus", static_cast<u32>(-1));
+                }
+                const u32 status = (tid == current_thread_id_) ? 0x01u : (it->second.running ? 0x02u : 0x10u);
+                if (a1 != 0u && (a1 & 0x01FFFFFFu) + 0x24u <= kDefaultEeRamSize) {
+                    ee.Write32(a1 + 0x00u, status);
+                    ee.Write32(a1 + 0x04u, it->second.entry);
+                    ee.Write32(a1 + 0x08u, it->second.stack);
+                    ee.Write32(a1 + 0x0Cu, it->second.stack_size);
+                    ee.Write32(a1 + 0x10u, it->second.gp);
+                    ee.Write32(a1 + 0x14u, static_cast<u32>(it->second.priority));
+                    ee.Write32(a1 + 0x18u, static_cast<u32>(it->second.priority));
+                    ee.Write32(a1 + 0x1Cu, it->second.attr);
+                    ee.Write32(a1 + 0x20u, 0u);
+                }
+                return finish("ReferThreadStatus", status);
+            }
+            case 0x32:  // SleepThread
+                return finish("SleepThread", 0);
+            case 0x33:  // WakeupThread
+            case 0x34:  // iWakeupThread
+                return finish("WakeupThread", 0);
+            case 0x35:  // CancelWakeupThread
+            case 0x36:  // iCancelWakeupThread
+                return finish("CancelWakeupThread", 0);
+            case 0x37:  // SuspendThread
+            case 0x38:  // iSuspendThread
+                return finish("SuspendThread", 0);
+            case 0x39:  // ResumeThread
+            case 0x3A:  // iResumeThread
+                return finish("ResumeThread", 0);
             case 0x3C: {  // InitMainThread(gp, stack, stack_size, args, root)
                 // PS2 SDK passes stack == 0 or -1 (0xFFFFFFFF) to place the stack at top of EE RAM.
                 const u32 sz = (a2 != 0u && a2 != 0xFFFFFFFFu) ? a2 : 0x00100000u;
@@ -274,6 +312,29 @@ public:
                     return finish("PollSema", a0);
                 }
                 return finish("PollSema", static_cast<u32>(-1));
+            case 0x47:  // ReferSemaStatus(sema_id, ee_sema_t*)
+            case 0x48: {  // iReferSemaStatus
+                const auto it = semas_.find(a0);
+                if (it == semas_.end()) {
+                    return finish("ReferSemaStatus", static_cast<u32>(-1));
+                }
+                if (a1 != 0u && (a1 & 0x01FFFFFFu) + 0x18u <= kDefaultEeRamSize) {
+                    ee.Write32(a1 + 0x00u, static_cast<u32>(it->second.count));
+                    ee.Write32(a1 + 0x04u, static_cast<u32>(it->second.max_count));
+                    ee.Write32(a1 + 0x08u, 0u);  // init_count
+                    ee.Write32(a1 + 0x0Cu, 0u);  // wait_threads
+                    ee.Write32(a1 + 0x10u, it->second.attr);
+                    ee.Write32(a1 + 0x14u, 0u);  // option
+                }
+                return finish("ReferSemaStatus", a0);
+            }
+            case 0x4A:  // SetOsdConfigParam
+                return finish("SetOsdConfigParam", 0);
+            case 0x4B:  // GetOsdConfigParam
+                if (a0 != 0u && (a0 & 0x01FFFFFFu) + 4u <= kDefaultEeRamSize) {
+                    ee.Write32(a0, 0u);
+                }
+                return finish("GetOsdConfigParam", 0);
 
             // Cache & memory
             case 0x61:  // EnableCache
@@ -387,6 +448,10 @@ public:
 
             case 0x7C:  // Deci2Call (debug monitor stub: -1 when no DECI2 host debugger attached)
                 return finish("Deci2Call", static_cast<u32>(-1));
+            case 0x7D:  // PSMode
+                return finish("PSMode", 0);
+            case 0x7E:  // MachineType
+                return finish("MachineType", 0);
             case 0x7F:  // GetMemorySize
                 return finish("GetMemorySize", kDefaultEeRamSize);
             case 0x82:  // InitTLB

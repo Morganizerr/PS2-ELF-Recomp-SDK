@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.27] - 2027-01-01
+### Added
+- Batched documented PS2 EE kernel syscalls from PS2SDK `syscallnr.h`: `RotateThreadReadyQueue` (`0x2B`/`0x2C`), `ReferThreadStatus` (`0x30`/`0x31` — fixes the single missed syscall at `PC=0x00101fe4` in `v0.9.26`), `SleepThread` (`0x32`), `WakeupThread` (`0x33`/`0x34`), `CancelWakeupThread` (`0x35`/`0x36`), `SuspendThread` (`0x37`/`0x38`), `ResumeThread` (`0x39`/`0x3A`), `ReferSemaStatus` (`0x47`/`0x48`), `SetOsdConfigParam` (`0x4A`), `GetOsdConfigParam` (`0x4B`), `PSMode` (`0x7D`), and `MachineType` (`0x7E`).
+- Added post-IRQ `pkt_psize` readout to `SIF0 IRQ (Run/Ret):` in `FormatStatusReport()` to confirm whether the guest `DMAC ch=5` handler consumed the `SifCmdSRegData` packet.
+
 ## [0.9.26] - 2027-01-01
 ### Added
 - Generic IOP->EE `SIF0` (`DMAC ch=5`) IRQ reply dispatch for `SIF_CMD_INIT_CMD` (`0x80000002`, `opt=1`): writes a standard 24-byte `SifCmdSRegData` packet (`cid=0x80000001`, `index=0`, `value=1`) to `SIF_REG_SUBADDR` (`0x80000001`) and invokes the game's own registered `DMAC ch=5` handler with full 128-bit GPR save/restore via sentinel RA `0xFFFFFFF8` (zero hardcoded game addresses).

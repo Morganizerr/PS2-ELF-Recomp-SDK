@@ -138,6 +138,8 @@ public:
         irq_saved_pc_ = 0;
         sif0_irq_dispatched_ = 0;
         sif0_irq_returned_ = 0;
+        last_sif0_sub_addr_ = 0;
+        last_sif0_post_psize_ = 0;
         hotspot_raw_ = 0;
         hotspot_hits_ = 0;
         last_frame_steps_ = 0;
@@ -485,8 +487,12 @@ public:
                 ee_.ClearBranchState();
                 ee_.SetPc(irq_saved_pc_);
                 in_dmac_irq_ = false;
+                if (last_sif0_sub_addr_ != 0u) {
+                    last_sif0_post_psize_ = ee_.Read32(last_sif0_sub_addr_);
+                }
                 ++sif0_irq_returned_;
-                Log("SIF", "SIF0 DMAC IRQ returned to PC=0x" + ToHex(irq_saved_pc_));
+                Log("SIF", "SIF0 DMAC IRQ returned to PC=0x" + ToHex(irq_saved_pc_) +
+                               " (pkt_psize_after=0x" + ToHex(last_sif0_post_psize_) + ")");
             }
             // Dispatch genuine IOP->EE SIF_CMD_SET_SREG (reg=0, val=1) via registered DMAC ch=5 handler
             if (!in_dmac_irq_ && !ee_.IsBranchPending() && syscalls_.ConsumePendingSif0InitReply()) {
@@ -512,6 +518,7 @@ public:
                     }
                     irq_saved_pc_ = ee_.GetPc();
                     in_dmac_irq_ = true;
+                    last_sif0_sub_addr_ = sub_addr;
                     ++sif0_irq_dispatched_;
                     ee_.SetGprU32(4, 5u);         // a0 = channel 5 (SIF0)
                     ee_.SetGprU32(5, ch5->arg);   // a1 = handler arg
@@ -659,7 +666,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.26) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.27) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -723,7 +730,8 @@ public:
             oss << "Last Missed Syscall:  " << syscalls_.LastUnhandledSummary() << "\n";
         }
         if (sif0_irq_dispatched_ > 0u || sif0_irq_returned_ > 0u) {
-            oss << "SIF0 IRQ (Run/Ret):   " << sif0_irq_dispatched_ << " / " << sif0_irq_returned_ << "\n";
+            oss << "SIF0 IRQ (Run/Ret):   " << sif0_irq_dispatched_ << " / " << sif0_irq_returned_
+                << " (pkt_psize=0x" << ToHex(last_sif0_post_psize_) << ")\n";
         }
         if (!syscalls_.DmacHandlers().empty()) {
             oss << "DMAC Handlers:        ";
@@ -831,6 +839,8 @@ private:
     std::array<ee::Reg128, 32> irq_saved_gprs_{};
     u32 sif0_irq_dispatched_ = 0;
     u32 sif0_irq_returned_ = 0;
+    u32 last_sif0_sub_addr_ = 0;
+    u32 last_sif0_post_psize_ = 0;
     u32 hotspot_raw_ = 0;
     u32 hotspot_hits_ = 0;
     GuestAddress last_branch_pc_ = 0;
