@@ -1,4 +1,4 @@
-# Current Limitations — v0.12.0
+# Current Limitations — v0.13.0
 
 1. **Not a general PS2 emulator.** Homebrew Lab is a validation harness for selected runtime and recompilation stages.
 2. **Native code generation is incomplete.** The current C++ backend emits functions that call `EeRuntime` semantic helpers. Compiling that C++ for ARM64 does not make it a direct/self-contained R5900-to-ARM64 translator.
@@ -9,3 +9,8 @@
 7. **Graphics/audio integration is incomplete.** The GS software path and Vulkan staging/probe do not constitute a complete GPU renderer. SPU2 mixing is not proof of Android audio output.
 8. **Android build is unverified in this package audit.** A configured GitHub Actions workflow is not the same as a successful APK build or device test.
 9. **No retail-game compatibility claim.** Successful analysis, code generation, or Homebrew Lab execution does not prove that a commercial PS2 game has been ported.
+
+
+## v0.13.0 CFG caveat
+
+The CFG report now exposes unresolved indirect calls/jumps and unmapped targets. A zero reachable-trap count still means only that the current static seeds and modeled control-flow edges did not reach an unsupported marker; it is not a complete proof of game compatibility.

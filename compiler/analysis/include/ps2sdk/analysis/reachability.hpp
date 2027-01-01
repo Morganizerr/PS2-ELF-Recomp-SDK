@@ -17,6 +17,10 @@ struct ReachabilityResult {
     std::size_t entry_seeds = 0;
     std::size_t prologue_seeds = 0;
     std::size_t jal_seeds = 0;
+    std::size_t delay_slots_marked = 0;
+    std::size_t unresolved_indirect_calls = 0;
+    std::size_t unresolved_indirect_jumps = 0;
+    std::size_t unmapped_control_targets = 0;
 
     [[nodiscard]] bool IsReachable(GuestAddress pc) const {
         return reachable_pcs.find(pc) != reachable_pcs.end();
@@ -50,6 +54,13 @@ public:
                 res.reachable_pcs.find(pc) == res.reachable_pcs.end()) {
                 worklist.push(pc);
             }
+        };
+        auto push_control_target = [&](GuestAddress pc) {
+            if (res.insn_map.find(pc) == res.insn_map.end()) {
+                ++res.unmapped_control_targets;
+                return;
+            }
+            push_seed(pc);
         };
 
         // 2. Seed from ELF entry point
@@ -86,7 +97,9 @@ public:
 
         auto mark_delay_slot = [&](GuestAddress delay_pc) {
             if (res.insn_map.find(delay_pc) != res.insn_map.end()) {
-                res.reachable_pcs.insert(delay_pc);
+                if (res.reachable_pcs.insert(delay_pc).second) {
+                    ++res.delay_slots_marked;
+                }
             }
         };
 
@@ -108,19 +121,31 @@ public:
             if (op == 0x02u) {  // J
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = (pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
-                push_seed(target);
+                push_control_target(target);
                 continue;
             }
             if (op == 0x03u) {  // JAL
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = (pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
-                push_seed(target);
+                push_control_target(target);
                 push_seed(pc + 8u);
                 continue;
             }
             if (op == 0x00u && (funct == 0x08u || funct == 0x09u)) {  // JR / JALR
                 mark_delay_slot(pc + 4u);
-                if (funct == 0x09u) push_seed(pc + 8u);
+                if (funct == 0x09u) {
+                    ++res.unresolved_indirect_calls;
+                    push_seed(pc + 8u);  // JALR returns here after the callee
+                } else if (rs == 31u) {
+                    // Conventional function return: target is supplied by $ra.
+                } else {
+                    ++res.unresolved_indirect_jumps;
+                }
+                continue;
+            }
+            // ERET transfers to EPC; the dynamic target cannot be resolved statically.
+            if (op == 0x10u && funct == 0x18u) {
+                ++res.unresolved_indirect_jumps;
                 continue;
             }
             // BEQ / BNE / BLEZ / BGTZ / BEQL / BNEL / BLEZL / BGTZL
@@ -129,7 +154,7 @@ public:
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = static_cast<GuestAddress>(
                     static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) << 2));
-                push_seed(target);
+                push_control_target(target);
                 // Unconditional branch idiom: beq $zero, $zero, target
                 if (!(op == 0x04u && rs == 0u && rt == 0u)) {
                     push_seed(pc + 8u);
@@ -142,7 +167,7 @@ public:
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = static_cast<GuestAddress>(
                     static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) << 2));
-                push_seed(target);
+                push_control_target(target);
                 push_seed(pc + 8u);
                 continue;
             }
@@ -151,7 +176,7 @@ public:
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = static_cast<GuestAddress>(
                     static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) << 2));
-                push_seed(target);
+                push_control_target(target);
                 push_seed(pc + 8u);
                 continue;
             }

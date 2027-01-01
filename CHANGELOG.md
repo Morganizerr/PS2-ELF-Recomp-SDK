@@ -1,3 +1,19 @@
+## [0.13.0] - 2027-01-02
+
+### Added
+- Extended non-destructive CFG reachability telemetry with delay-slot marking, unresolved indirect JALR calls, unresolved indirect JR/ERET transfers, and control-flow targets outside mapped executable regions.
+- The unsupported-instruction report now exposes these CFG uncertainty counters so `0 reachable traps` is not mistaken for complete control-flow coverage.
+- Added regression tests for JALR return continuation, delay-slot reachability, and unresolved indirect JR handling.
+
+### Fixed
+- Reachability now explicitly records unresolved indirect control transfers instead of silently treating their dynamic targets as known.
+- Updated SDK, Android app, JNI, CLI, generated project metadata, and CMake version to 0.13.0.
+
+### Verification boundaries
+- Host Linux C++20 Release build with warnings-as-errors: PASS (24 build steps).
+- Android Gradle/NDK APK build and retail HMSTH gameplay: not verified.
+- CFG remains conservative and cannot resolve arbitrary function pointers or prove that every function/data boundary is correct.
+
 ## [0.12.0] - 2027-01-02
 
 ### Added

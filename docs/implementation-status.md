@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.12.0 — Implementation Status
+# PS2-ELF-Recomp-SDK v0.13.0 — Implementation Status
 
 This table reports verified behavior, not merely the existence of source files.
 
@@ -22,7 +22,7 @@ This table reports verified behavior, not merely the existence of source files.
 | Android native ZIP export | Implemented generator scaffold | Exports generated C++, selected SDK-owned runtime/compiler files, Gradle/NDK/CMake project and reports; does not prove game boot |
 | Homebrew Lab | Validation harness | Not a general PS2 emulator and not proof of retail game compatibility |
 
-## Local verification for v0.12.0
+## Local verification for v0.13.0
 
 - GCC 14.2.0 Release configure/build with warnings-as-errors and GoogleTest disabled: PASS.
 - CLI binaries compile and link; CLI version output checked after build.
@@ -38,3 +38,8 @@ This table reports verified behavior, not merely the existence of source files.
 3. Implement real guest CDVD/FILEIO, IOP services, SIF/RPC and required system modules.
 4. Complete VU microprogram execution, GS rendering/Vulkan integration, SPU2 output and the Android game loop.
 5. Add legally obtained game assets and verify real entry-point dispatch against homebrew and the user's own retail image.
+
+
+## v0.13.0 CFG update
+
+Indirect JALR calls, indirect JR/ERET transfers, delay-slot markings, and unmapped control targets are now exposed in the non-destructive reachability report. Dynamic targets remain unresolved.
