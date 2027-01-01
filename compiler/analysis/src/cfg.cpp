@@ -38,35 +38,52 @@ ControlFlowGraph CfgBuilder::Build(
     const std::vector<mips::DecodedInstruction>& instructions) {
     ControlFlowGraph cfg;
     cfg.entry_pc = entry_pc;
-    if (instructions.empty()) {
-        return cfg;
-    }
+    if (instructions.empty()) return cfg;
+
+    // A CFG is only meaningful when instruction addresses are ordered and unique.
+    // Keep the input order, but force a block boundary at every discontinuity so
+    // bytes from separate executable ranges can never become an implicit edge.
+    std::set<GuestAddress> instruction_pcs;
+    for (const auto& insn : instructions) instruction_pcs.insert(insn.pc);
 
     std::set<GuestAddress> leaders;
     leaders.insert(instructions.front().pc);
+    if (instruction_pcs.count(entry_pc) != 0) leaders.insert(entry_pc);
 
     for (std::size_t i = 0; i < instructions.size(); ++i) {
         const auto& insn = instructions[i];
-        if (insn.is_branch) {
-            if (insn.target != 0) {
-                leaders.insert(insn.target);
-            }
-            const std::size_t next_idx = insn.has_delay_slot ? i + 2 : i + 1;
-            if (next_idx < instructions.size()) {
-                leaders.insert(instructions[next_idx].pc);
-            }
+        if (i > 0 && instructions[i - 1].pc + 4u != insn.pc) {
+            leaders.insert(insn.pc);
+        }
+        if (!insn.is_branch) continue;
+
+        if (insn.target != 0) leaders.insert(insn.target);
+        const std::size_t after_transfer = i + (insn.has_delay_slot ? 2u : 1u);
+        if (after_transfer < instructions.size() &&
+            (after_transfer == 0 ||
+             instructions[after_transfer - 1].pc + 4u == instructions[after_transfer].pc)) {
+            leaders.insert(instructions[after_transfer].pc);
         }
     }
 
+    auto close_block = [&](BasicBlock& block, GuestAddress end_pc) {
+        if (block.instructions.empty()) return;
+        block.end_pc = end_pc;
+        cfg.blocks.push_back(std::move(block));
+        block = BasicBlock{};
+    };
+
     BasicBlock current;
     bool open = false;
-
     for (std::size_t i = 0; i < instructions.size(); ++i) {
         const auto& insn = instructions[i];
-        if (open && leaders.count(insn.pc) > 0) {
-            current.end_pc = insn.pc;
-            cfg.blocks.push_back(std::move(current));
-            current = BasicBlock{};
+        if (open && leaders.count(insn.pc) != 0) {
+            // A leader reached by ordinary sequential execution has a fallthrough
+            // edge only when the guest addresses are contiguous. Never bridge gaps.
+            if (current.instructions.back().pc + 4u == insn.pc) {
+                AddUnique(current.successors, insn.pc);
+            }
+            close_block(current, insn.pc);
             open = false;
         }
         if (!open) {
@@ -75,38 +92,31 @@ ControlFlowGraph CfgBuilder::Build(
         }
         current.instructions.push_back(insn);
 
-        if (insn.is_branch && !insn.has_delay_slot) {
-            if (insn.target != 0) AddUnique(current.successors, insn.target);
-            if (!insn.is_unconditional_jump && i + 1 < instructions.size()) {
-                AddUnique(current.successors, instructions[i + 1].pc);
-            }
-            current.end_pc = insn.pc + 4;
-            cfg.blocks.push_back(std::move(current));
-            current = BasicBlock{};
-            open = false;
-        } else if (i > 0 && instructions[i - 1].is_branch && instructions[i - 1].has_delay_slot) {
-            const auto& br = instructions[i - 1];
-            if (br.target != 0) AddUnique(current.successors, br.target);
-            // A call transfers to its callee, but execution may resume at PC+8
-            // after the delay slot. Keep that continuation edge in the CFG.
-            // Indirect calls have no statically known callee target, but still
-            // have the same return continuation.
-            if ((!br.is_unconditional_jump || br.is_call) && i + 1 < instructions.size()) {
-                AddUnique(current.successors, instructions[i + 1].pc);
-            }
-            current.end_pc = insn.pc + 4;
-            cfg.blocks.push_back(std::move(current));
-            current = BasicBlock{};
-            open = false;
+        if (!insn.is_branch) continue;
+
+        const bool has_contiguous_delay_slot = insn.has_delay_slot &&
+            i + 1 < instructions.size() && instructions[i].pc + 4u == instructions[i + 1].pc;
+        const std::size_t after_transfer = i + (has_contiguous_delay_slot ? 2u : 1u);
+        if (has_contiguous_delay_slot) {
+            current.instructions.push_back(instructions[i + 1]);
+            ++i;
         }
+
+        if (insn.target != 0) AddUnique(current.successors, insn.target);
+        const bool has_fallthrough = !insn.is_unconditional_jump || insn.is_call;
+        if (has_fallthrough && after_transfer < instructions.size() &&
+            instructions[after_transfer - 1].pc + 4u == instructions[after_transfer].pc) {
+            AddUnique(current.successors, instructions[after_transfer].pc);
+        }
+
+        const GuestAddress end_pc = current.instructions.back().pc + 4u;
+        close_block(current, end_pc);
+        open = false;
     }
 
-    if (open) {
-        current.end_pc = current.instructions.back().pc + 4;
-        cfg.blocks.push_back(std::move(current));
-    }
+    if (open) close_block(current, current.instructions.back().pc + 4u);
 
-    // Populate predecessor edges
+    // Populate predecessor edges only for successors that are actual block starts.
     std::unordered_map<GuestAddress, std::size_t> block_by_pc;
     for (std::size_t i = 0; i < cfg.blocks.size(); ++i) {
         block_by_pc[cfg.blocks[i].start_pc] = i;
@@ -119,7 +129,6 @@ ControlFlowGraph CfgBuilder::Build(
             }
         }
     }
-
     return cfg;
 }
 

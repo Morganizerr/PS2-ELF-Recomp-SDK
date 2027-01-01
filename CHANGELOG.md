@@ -575,3 +575,15 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Host configure/build: PASS (`PS2SDK_BUILD_TESTS=OFF`, `PS2SDK_BUILD_CLI=ON`).
 - Android APK build and device runtime: NOT RUN in this environment.
 - Retail ISO title-screen / normal gameplay: NOT VERIFIED and not claimed.
+
+## [0.14.3] - 2027-01-02
+
+### Fixed
+- **CFG fallthrough edges:** basic-block splits caused by branch targets and entry points now retain ordinary sequential fallthrough edges and predecessor links. Previously, non-branch blocks split at leaders could become disconnected in the graph, corrupting IR reachability and downstream analysis.
+- **Executable-range discontinuities:** instruction-address gaps now start a new basic block and do not create fabricated fallthrough edges across unmapped bytes.
+- **Entry-point boundaries:** an ELF entry point located inside an executable region is now represented as a CFG leader rather than being ignored in favor of the first decoded instruction.
+- Added regression tests for ordinary fallthrough/predecessor edges, discontinuous address ranges, and entry points inside executable regions.
+
+### Validation
+- Linux Release host build completed for all SDK libraries and both CLI targets with GCC 14.2.0.
+- GoogleTest was not available locally; the unit-test target was not executed in this environment.

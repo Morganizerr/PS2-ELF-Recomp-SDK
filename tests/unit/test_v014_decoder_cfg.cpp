@@ -55,3 +55,45 @@ TEST(CfgV014Test, DirectCallKeepsReturnContinuationAfterDelaySlot) {
     EXPECT_NE(std::find(caller->successors.begin(), caller->successors.end(), 0x00100008u),
               caller->successors.end());
 }
+
+TEST(CfgV014Test, OrdinaryLeaderSplitPreservesFallthroughAndPredecessor) {
+    std::vector<mips::DecodedInstruction> code;
+    code.push_back(mips::R5900Decoder::Decode(0x00100000u, 0x24080001u));
+    code.push_back(mips::R5900Decoder::Decode(0x00100004u, 0x10000001u)); // BEQ -> 0x0010000c
+    code.push_back(mips::R5900Decoder::Decode(0x00100008u, 0x00000000u)); // delay slot
+    code.push_back(mips::R5900Decoder::Decode(0x0010000Cu, 0x25080001u)); // target/fallthrough
+    code.push_back(mips::R5900Decoder::Decode(0x00100010u, 0x03E00008u));
+    code.push_back(mips::R5900Decoder::Decode(0x00100014u, 0x00000000u));
+
+    const auto cfg = analysis::CfgBuilder::Build(0x00100000u, code);
+    const auto first = std::find_if(cfg.blocks.begin(), cfg.blocks.end(), [](const auto& bb) {
+        return bb.start_pc == 0x00100000u;
+    });
+    const auto target = std::find_if(cfg.blocks.begin(), cfg.blocks.end(), [](const auto& bb) {
+        return bb.start_pc == 0x0010000Cu;
+    });
+    ASSERT_NE(first, cfg.blocks.end());
+    ASSERT_NE(target, cfg.blocks.end());
+    EXPECT_NE(std::find(first->successors.begin(), first->successors.end(), 0x0010000Cu),
+              first->successors.end());
+    EXPECT_NE(std::find(target->predecessors.begin(), target->predecessors.end(), 0x00100000u),
+              target->predecessors.end());
+}
+
+TEST(CfgV014Test, AddressDiscontinuityStartsNewBlockWithoutInventingEdge) {
+    std::vector<mips::DecodedInstruction> code;
+    code.push_back(mips::R5900Decoder::Decode(0x00100000u, 0x24080001u));
+    code.push_back(mips::R5900Decoder::Decode(0x00100020u, 0x24090002u));
+    const auto cfg = analysis::CfgBuilder::Build(0x00100000u, code);
+    ASSERT_EQ(cfg.blocks.size(), 2u);
+    EXPECT_TRUE(cfg.blocks[0].successors.empty());
+}
+
+TEST(CfgV014Test, EntryPointInsideRegionBecomesBlockLeader) {
+    std::vector<mips::DecodedInstruction> code;
+    code.push_back(mips::R5900Decoder::Decode(0x00100000u, 0x24080001u));
+    code.push_back(mips::R5900Decoder::Decode(0x00100004u, 0x24090002u));
+    const auto cfg = analysis::CfgBuilder::Build(0x00100004u, code);
+    ASSERT_EQ(cfg.blocks.size(), 2u);
+    EXPECT_EQ(cfg.blocks[1].start_pc, 0x00100004u);
+}
