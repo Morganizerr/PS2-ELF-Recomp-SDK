@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.9.30"
+    private var sdkVer: String = "0.9.32"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -1979,7 +1979,7 @@ class MainActivity : AppCompatActivity() {
             runBtn.isEnabled = canRun
             runBtn.alpha = if (canRun) 1f else 0.45f
         }
-        val loadBtn = makeDialogBtn("Active ELF", colorBgControl, accentBlue, colorTextBright) {
+        val loadBtn = makeDialogBtn("Load ELF / ISO / BIN", colorBgControl, accentBlue, colorTextBright) {
             if (selectedFilePath.isEmpty()) {
                 statusText.text = colorizeConsoleText("ERROR: Open an ELF or ISO/BIN first from the top toolbar.")
             } else {

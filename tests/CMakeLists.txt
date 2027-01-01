@@ -18,6 +18,7 @@ add_executable(ps2sdk_unit_tests
     unit/test_v060_subsystems.cpp
     unit/test_v061_fixes.cpp
     unit/test_disc_bin.cpp
+    unit/test_homebrew_disc_boot.cpp
     unit/test_v065_accuracy.cpp
     unit/test_v066_mmi_fpu.cpp
     unit/test_v067_mmi1_usat.cpp

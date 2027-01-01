@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2sdk/ee/ee_runtime.hpp"
+#include "ps2sdk/cdvd/iso9660_extractor.hpp"
 #include "ps2sdk/elf/elf_analyzer.hpp"
 #include "ps2sdk/gs/graphics_bridge.hpp"
 #include "ps2sdk/homelab/ee_syscalls.hpp"
@@ -128,6 +129,8 @@ public:
         loaded_segments_ = 0;
         loaded_bytes_ = 0;
         loaded_name_.clear();
+        mounted_disc_path_.clear();
+        mounted_boot_path_.clear();
         elf_loaded_ = false;
         d1_madr_ = d1_qwc_ = d1_tadr_ = 0;
         d2_madr_ = d2_qwc_ = d2_tadr_ = 0;
@@ -329,6 +332,46 @@ public:
             return false;
         }
         return LoadElfBuffer(buf, path);
+    }
+
+    // Load a standalone ELF or resolve SYSTEM.CNF/BOOT2 from an ISO/BIN image.
+    // This loads the boot ELF for analysis/execution; it does NOT claim that the
+    // disc is mounted as a complete guest-visible CDVD/FILEIO device.
+    bool LoadElfOrDiscFromFile(const std::string& path) {
+        std::ifstream probe(path, std::ios::binary);
+        if (!probe) {
+            SetError("DISC", "Cannot open selected file: " + path);
+            return false;
+        }
+        std::array<u8, 4> magic{};
+        probe.read(reinterpret_cast<char*>(magic.data()), static_cast<std::streamsize>(magic.size()));
+        const bool is_elf = probe.gcount() == static_cast<std::streamsize>(magic.size()) &&
+                            magic[0] == 0x7Fu && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F';
+        probe.close();
+        if (is_elf) return LoadElfFromFile(path);
+
+        cdvd::Iso9660Extractor disc;
+        const auto cnf = disc.ReadSystemCnf(path);
+        if (!cnf.Ok()) {
+            SetError("DISC", "Selected file is neither a readable ELF nor a supported PS2 ISO/BIN: " +
+                              cnf.GetError().message);
+            return false;
+        }
+        if (cnf.Value().boot2_path.empty()) {
+            SetError("DISC", "SYSTEM.CNF does not contain a usable BOOT2 entry");
+            return false;
+        }
+        const auto boot = disc.ExtractFile(path, cnf.Value().boot2_path);
+        if (!boot.Ok()) {
+            SetError("DISC", "BOOT2 extraction failed: " + boot.GetError().message);
+            return false;
+        }
+        if (!LoadElfBuffer(boot.Value(), path + "!/" + cnf.Value().boot2_path)) return false;
+        mounted_disc_path_ = path;
+        mounted_boot_path_ = cnf.Value().boot2_path;
+        Log("DISC", "Resolved SYSTEM.CNF BOOT2 and loaded " + mounted_boot_path_ +
+                     " (boot ELF only; guest CDVD/FILEIO streaming is not yet implemented)");
+        return true;
     }
 
     bool LoadElfBuffer(std::span<const u8> buf, const std::string& label = "memory.elf") {
@@ -673,9 +716,11 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.30) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.32) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
+            << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"
+            << "BOOT2:                " << (mounted_boot_path_.empty() ? "(standalone ELF)" : mounted_boot_path_) << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
             << "Entry Point:          0x" << ToHex(entry_point_) << "\n"
             << "Mapped Segments:      " << loaded_segments_ << " (" << loaded_bytes_ << " B)\n"
@@ -864,6 +909,8 @@ private:
     std::deque<DebugLogEntry> logs_;
     std::vector<u8> cached_elf_;
     std::string loaded_name_;
+    std::string mounted_disc_path_;
+    std::string mounted_boot_path_;
     std::string last_error_;
     u32 entry_point_ = 0;
     std::size_t loaded_segments_ = 0;
