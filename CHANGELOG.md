@@ -1,3 +1,9 @@
+## [0.11.3] - 2027-01-01
+### Fixed
+- `IopRpcHle::HandleCall` now handles `LOADFILE (0x80000006)` `fno=0xFF` as an init/sync/status handshake (does not scan for a module path, writes `0`, signals `cli+0x08` semaphore, and does not fabricate a module ID).
+- `EeSyscallDispatcher` `sceSifSetDma` (`0x77`) now inspects multi-transfer (`len >= 2`) descriptor arrays to forward `sdd[0]` as `ext_send_buf`/`ext_send_size` when `sdd[1]` contains the `SifRpcCallPkt`.
+- Added unit/integration coverage in `tests/integration/test_v011_integration.cpp` for `LOADFILE fno=0xFF` and `len=2` `SifSetDma`.
+
 ## [0.11.2] - 2027-01-01
 ### Added
 - Connected the full ISO/BIN disc session chain from Android UI/JNI (`MainActivity.kt` -> `nativeExtractBootElf` & `nativeHomebrewOpenDisc`) down to `HomebrewSession::OpenDiscSession(...)` and `LoadElfOrDiscFromFile(...)`.

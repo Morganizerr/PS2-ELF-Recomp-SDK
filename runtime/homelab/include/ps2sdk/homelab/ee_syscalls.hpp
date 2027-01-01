@@ -366,15 +366,38 @@ public:
                 return finish("SifDmaStat", static_cast<u32>(-1));  // -1 = transfer completed
             case 0x77: {  // sceSifSetDma(SifDmaTransfer* sdd, int len)
                 if (a0 != 0u && a1 > 0u && (a0 & 0x01FFFFFFu) + 16u <= kDefaultEeRamSize) {
-                    const u32 d_src = ee.Read32(a0 + 0u);
-                    const u32 d_dst = ee.Read32(a0 + 4u);
-                    const u32 d_sz  = ee.Read32(a0 + 8u);
-                    const u32 d_att = ee.Read32(a0 + 12u);
+                    u32 d_src = ee.Read32(a0 + 0u);
+                    u32 d_dst = ee.Read32(a0 + 4u);
+                    u32 d_sz  = ee.Read32(a0 + 8u);
+                    u32 d_att = ee.Read32(a0 + 12u);
+                    u32 ext_send_buf = 0u;
+                    u32 ext_send_size = 0u;
+                    if (a1 >= 2u && (a0 & 0x01FFFFFFu) + 32u <= kDefaultEeRamSize) {
+                        const u32 s1_src = ee.Read32(a0 + 16u);
+                        const u32 s1_dst = ee.Read32(a0 + 20u);
+                        const u32 s1_sz  = ee.Read32(a0 + 24u);
+                        const u32 s1_att = ee.Read32(a0 + 28u);
+                        if (s1_src != 0u && (s1_src & 0x01FFFFFFu) + 40u <= kDefaultEeRamSize) {
+                            const u32 s1_cid = ee.Read32(s1_src + 8u);
+                            if ((s1_cid & 0x80000000u) != 0u) {
+                                ext_send_buf = d_src;
+                                ext_send_size = d_sz;
+                                d_src = s1_src;
+                                d_dst = s1_dst;
+                                d_sz  = s1_sz;
+                                d_att = s1_att;
+                            }
+                        }
+                    }
                     std::string sum = "len=" + std::to_string(a1) +
                                       " src=0x" + ToHex(d_src) +
                                       " dst=0x" + ToHex(d_dst) +
                                       " sz=" + std::to_string(d_sz) +
                                       " attr=0x" + ToHex(d_att);
+                    if (ext_send_buf != 0u) {
+                        sum += " ext_src=0x" + ToHex(ext_send_buf) +
+                               " ext_sz=" + std::to_string(ext_send_size);
+                    }
                     if (d_src != 0u && (d_src & 0x01FFFFFFu) + 40u <= kDefaultEeRamSize) {
                         const u32 w0  = ee.Read32(d_src + 0u);
                         const u32 w1  = ee.Read32(d_src + 4u);
@@ -407,7 +430,7 @@ public:
                                 Log("SIF", iop_rpc_.LastSummary());
                             }
                         } else if (cid == kSifCmdCallRpc) {
-                            const auto cr = iop_rpc_.HandleCall(ee, d_src);
+                            const auto cr = iop_rpc_.HandleCall(ee, d_src, ext_send_buf, ext_send_size);
                             if (cr.handled) {
                                 if (auto it = semas_.find(static_cast<i32>(cr.sema_to_signal)); it != semas_.end()) {
                                     if (it->second.count < it->second.max_count) {

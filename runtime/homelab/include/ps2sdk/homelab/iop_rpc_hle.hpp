@@ -155,7 +155,7 @@ public:
         return res;
     }
 
-    IopRpcCallResult HandleCall(ee::EeRuntime& ee, u32 d_src) {
+    IopRpcCallResult HandleCall(ee::EeRuntime& ee, u32 d_src, u32 ext_send_buf = 0u, u32 ext_send_size = 0u) {
         IopRpcCallResult res;
         if (d_src == 0u || (d_src & 0x01FFFFFFu) + 0x40u > kDefaultEeRamSize) return res;
 
@@ -178,6 +178,25 @@ public:
         // LOADFILE: use real DiscSession + IopRuntime + IrxLoader when attached.
         // Never fabricate a module ID when backends are absent or loading fails.
         if (sid == kSidLoadFile) {
+            // fno=0xFF is the LOADFILE RPC init/sync/status handshake (no module path payload).
+            if (fno == 0xFFu) {
+                if (valid_recv && rsize >= 4u) {
+                    ee.Write32(recv + 0x00u, 0u);
+                }
+                if (cli != 0u && (cli & 3u) == 0u && (cli & 0x01FFFFFFu) + 0x10u <= kDefaultEeRamSize) {
+                    res.sema_to_signal = ee.Read32(cli + 0x08u);
+                }
+                res.handled = true;
+                res.supported = true;
+                ++call_count_;
+                last_sid_ = sid;
+                last_fno_ = fno;
+                last_summary_ = "CALL LOADFILE(0x80000006) fno=0x000000ff handshake"
+                                " send_sz=" + std::to_string(send_size) +
+                                " rsize=" + std::to_string(rsize);
+                res.summary = " -> CALL_OK(LOADFILE, fno=0xff handshake)";
+                return res;
+            }
             if (disc_ == nullptr || !disc_->IsOpen() || iop_ == nullptr || irx_loader_ == nullptr) {
                 ++unsupported_call_count_;
                 last_sid_ = sid;
@@ -188,13 +207,21 @@ public:
                 return res;
             }
             std::string mod_path;
-            const u32 max_scan = std::min<u32>(send_size, 128u);
-            if ((d_src & 0x01FFFFFFu) + 0x40u + max_scan <= kDefaultEeRamSize) {
+            auto scan_path = [&](u32 addr, u32 avail) {
+                const u32 max_scan = std::min<u32>(avail, 128u);
+                if (addr == 0u || max_scan == 0u) return;
+                if ((addr & 0x01FFFFFFu) + max_scan > kDefaultEeRamSize) return;
                 for (u32 i = 0; i < max_scan; ++i) {
-                    const char ch = static_cast<char>(ee.Read8(d_src + 0x40u + i));
+                    const char ch = static_cast<char>(ee.Read8(addr + i));
                     if (ch == '\0') break;
                     if (ch >= 0x20 && ch <= 0x7E) mod_path.push_back(ch);
                 }
+            };
+            if (ext_send_buf != 0u && ext_send_size > 0u) {
+                scan_path(ext_send_buf, ext_send_size);
+            }
+            if (mod_path.empty() && send_size > 0u) {
+                scan_path(d_src + 0x40u, send_size);
             }
             if (mod_path.empty()) {
                 ++unsupported_call_count_;

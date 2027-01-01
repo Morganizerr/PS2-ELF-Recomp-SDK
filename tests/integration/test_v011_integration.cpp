@@ -263,7 +263,50 @@ void TestWiredIopRpcAndIrxLoader() {
     assert(!rpc.LoadModuleFromDisc("cdrom0:\\MODULES\\TEST.IRX;1", &mod_id, nullptr, &err));
     assert(!err.empty());
 
-    std::cout << "[PASS] Wired IopRpcHle + DiscSession + IrxLoader (honest LOADFILE)\n";
+    // 5. LOADFILE fno=0xFF init/sync handshake succeeds without fabricating a module ID
+    const u32 sema_addr = cli + 0x08u;
+    ee.Write32(sema_addr, 7u);
+    ee.Write32(pkt + 0x20u, 0xFFu);  // fno = 0xFF (no module path payload)
+    ee.Write32(pkt + 0x24u, 0u);     // send_size = 0
+    ee.Write32(recv, 0xDEADBEEFu);
+    const auto hs = rpc.HandleCall(ee, pkt);
+    assert(hs.handled && hs.supported);
+    assert(hs.sema_to_signal == 7u);
+    assert(ee.Read32(recv) == 0u);
+    assert(rpc.CallCount() == 1u);
+    assert(rpc.LoadedModuleCount() == 1u);
+
+    // 6. SifSetDma len=2 forwards sdd[0] as ext_send_buf and routes sdd[1] RPC packet
+    ps2sdk::homelab::EeSyscallDispatcher sys;
+    const u32 sdd_base = 0x00270000u;
+    const u32 send_buf = 0x00271000u;
+    const char path[] = "cdrom0:\\MODULES\\NONEXIST.IRX;1";
+    for (std::size_t i = 0; i < sizeof(path); ++i) {
+        ee.Write8(send_buf + static_cast<u32>(i), static_cast<u8>(path[i]));
+    }
+    const u32 pkt2 = 0x00272000u;
+    ee.Write32(pkt2 + 0x08u, ps2sdk::homelab::kSifCmdCallRpc);
+    ee.Write32(pkt2 + 0x1Cu, cli);
+    ee.Write32(pkt2 + 0x20u, 0u);
+    ee.Write32(pkt2 + 0x24u, static_cast<u32>(sizeof(path)));
+    ee.Write32(pkt2 + 0x28u, recv);
+    ee.Write32(pkt2 + 0x2Cu, 8u);
+    ee.Write32(pkt2 + 0x34u, 0x80010006u);
+    // sdd[0] = send buffer, sdd[1] = RPC call packet
+    ee.Write32(sdd_base + 0u, send_buf);
+    ee.Write32(sdd_base + 4u, 0u);
+    ee.Write32(sdd_base + 8u, static_cast<u32>(sizeof(path)));
+    ee.Write32(sdd_base + 12u, 0u);
+    ee.Write32(sdd_base + 16u, pkt2);
+    ee.Write32(sdd_base + 20u, 0u);
+    ee.Write32(sdd_base + 24u, 64u);
+    ee.Write32(sdd_base + 28u, 0x44u);
+    ee.SetGprU32(4, sdd_base);
+    ee.SetGprU32(5, 2u);
+    assert(sys.Dispatch(ee, 0x00100200u, 0x77u).handled);
+    assert(sys.LastSifDmaSummary().find("ext_src=0x00271000") != std::string::npos);
+
+    std::cout << "[PASS] Wired IopRpcHle + DiscSession + IrxLoader (honest LOADFILE + fno=0xFF + len=2 DMA)\n";
 }
 }  // namespace
 
@@ -272,6 +315,6 @@ int main() {
     TestDiscSessionNormalization();
     TestEeSyscallsAndRpcRegression();
     TestWiredIopRpcAndIrxLoader();
-    std::cout << "ALL v0.11.0 INTEGRATION TESTS PASSED!\n";
+    std::cout << "ALL v0.11.3 INTEGRATION TESTS PASSED!\n";
     return 0;
 }
