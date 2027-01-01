@@ -271,3 +271,29 @@ TEST(HardwareSubsystemsTest, VuDmaSifIopGifGsSpu2AndProfiler) {
     EXPECT_GT(snap.average_fps, 59.0);
     EXPECT_GT(snap.one_percent_low_fps, 59.0);
 }
+
+TEST(R5900DecoderTest, CoversAdditionalMmiGroupsFromUpstreamTables) {
+    const auto make_mmi = [](u32 group, u32 sub) {
+        return (0x1Cu << 26) | (1u << 21) | (2u << 16) | (3u << 11) |
+               ((sub & 0x1Fu) << 6) | (group & 0x3Fu);
+    };
+    struct Case { u32 group; u32 sub; mips::Opcode opcode; const char* mnemonic; };
+    const Case cases[] = {
+        {0x08, 0x1E, mips::Opcode::Pext5, "pext5"},
+        {0x08, 0x1F, mips::Opcode::Ppac5, "ppac5"},
+        {0x28, 0x01, mips::Opcode::Pabsw, "pabsw"},
+        {0x28, 0x04, mips::Opcode::Padsbh, "padsbh"},
+        {0x09, 0x00, mips::Opcode::Pmaddw, "pmaddw"},
+        {0x09, 0x1A, mips::Opcode::Pexeh, "pexeh"},
+        {0x29, 0x00, mips::Opcode::Pmadduw, "pmadduw"},
+        {0x29, 0x1E, mips::Opcode::Pexcw, "pexcw"},
+    };
+    for (const auto& item : cases) {
+        const auto decoded = mips::R5900Decoder::Decode(0x00100000u, make_mmi(item.group, item.sub));
+        ASSERT_TRUE(decoded.is_supported) << item.mnemonic;
+        EXPECT_EQ(decoded.opcode, item.opcode) << item.mnemonic;
+        EXPECT_EQ(mips::R5900Decoder::Disassemble(decoded).substr(0, std::char_traits<char>::length(item.mnemonic)), item.mnemonic);
+    }
+    const auto invalid = mips::R5900Decoder::Decode(0x00100000u, make_mmi(0x08, 0x0C));
+    EXPECT_FALSE(invalid.is_supported);
+}

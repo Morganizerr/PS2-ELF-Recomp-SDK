@@ -1,4 +1,5 @@
 include(FetchContent)
+find_package(Threads REQUIRED)
 
 find_package(GTest QUIET)
 if(NOT GTest_FOUND)
@@ -9,6 +10,12 @@ if(NOT GTest_FOUND)
     )
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
+    # Some upstream emulator trees vendor a compact GoogleTest build that
+    # exposes only `gtest` (with its own main) rather than the canonical
+    # GTest::gtest_main imported target. Normalize that target for this suite.
+    if(TARGET gtest AND NOT TARGET GTest::gtest_main)
+        add_library(GTest::gtest_main ALIAS gtest)
+    endif()
 endif()
 
 add_executable(ps2sdk_unit_tests
@@ -26,6 +33,7 @@ add_executable(ps2sdk_unit_tests
     unit/test_iop_elf_loader.cpp
     unit/test_v013_reachability.cpp
     unit/test_v014_decoder_cfg.cpp
+    unit/test_v0152_mmi_semantics.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

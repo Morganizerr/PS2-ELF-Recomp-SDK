@@ -94,6 +94,13 @@ enum class Opcode {
     Pextlw, Pextlh, Pextlb, Pextuw, Pextuh, Pextub,
     Ppacw, Ppach, Ppacb, Qfsrv,
     Psllh, Psrlh, Psrah, Psllw, Psrlw, Psraw,
+    // Additional MMI operations verified against the vendored PS2Recomp
+    // instruction field definitions and PCSX2 R5900 opcode table.
+    Pabsw, Pabsh, Padsbh, Pext5, Ppac5, Plzcw, Pmfhl, Pmthl,
+    Psllvw, Psrlvw, Pmaddw, Pmsubw, Pmfhi, Pmflo, Pinth,
+    Pmultw, Pdivw, Pmaddh, Phmadh, Pmsubh, Phmsbh, Pmulth,
+    Pdivbw, Pexeh, PrevH, Pexew, Prot3w, Pmadduw, Psravw,
+    Pmthi, Pmtlo, Pinteh, Pmultuw, Pdivuw, Pexch, Pexcw,
 };
 
 struct DecodedInstruction {

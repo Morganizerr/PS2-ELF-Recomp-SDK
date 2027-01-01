@@ -1,3 +1,62 @@
+## [0.15.8] - 2027-01-02
+
+- Fixed Android CI NDK path setup by resolving the NDK from `ANDROID_HOME` at build time.
+- Added a Termux host-build script and step-by-step GitHub Actions / APK handoff instructions.
+- Synchronized app, JNI, Kotlin, and CMake version strings to 0.15.8.
+- No claim of complete PS2 retail-game compatibility; see `docs/implementation-status.md`.
+
+## [0.15.7] - 2027-01-02
+
+### Android build integration and version synchronization
+- Android native CMake now consumes the canonical SDK CMake targets instead of maintaining a duplicate, partial source list.
+- Synchronized CMake, Android Gradle, JNI, and Kotlin version strings to 0.15.7; Android versionCode is 79.
+- Kept the existing 81 host regression tests and documented that Android NDK/APK and retail HMSTH gameplay still require device/toolchain validation.
+
+## [0.15.6] - 2027-01-02
+
+### Added
+- EE interpreter semantics for PMADDW and PMSUBW, including the PCSX2-modeled R5900 multiply accumulator correction and two independent word pipelines.
+- EE interpreter semantics for PMADDH, PMSUBH, PMULTH, PHMADH, PHMSBH, and PDIVBW.
+- Regression coverage for the extended MMI multiply/accumulate/divide operations.
+
+### Validation
+- Host Release build with GCC 14.2, C++20, and warnings-as-errors passed.
+- Standalone MMI runtime regression covering PMADDW, PMSUBW, PMADDH, PHMADH, PMULTH, PMSUBH, PHMSBH, and PDIVBW passed.
+- GoogleTest suite was not executed in this environment; its upstream dependency target was unavailable locally.
+
+### Limitations
+- This release does not claim complete R5900/MMI, COP0/COP2, VU microprogram, GS, IOP, or SPU2 compatibility.
+- MMI operations currently use interpreter semantics; native ARM64 lowering remains separate work.
+
+
+### MMI multiply/divide interpreter integration
+- Added EE interpreter execution for PMULTW and PMULTUW, including independent pipeline-0 and pipeline-1 HI/LO state and 128-bit destination results.
+- Added EE interpreter execution for PDIVW and PDIVUW, including divide-by-zero and signed INT32_MIN / -1 handling.
+- Added a standalone regression harness covering decoder recognition, signed parallel multiplication, and signed parallel division.
+- Bumped SDK version to 0.15.3 and Android versionCode to 75.
+
+### Validation boundaries
+- GCC 14.2 C++20 Release build with warnings as errors: PASS.
+- Standalone MMI multiply/divide regression harness: PASS.
+- Full GoogleTest suite: NOT RUN (GoogleTest dependency unavailable in the offline environment).
+- Android APK and HMSTH retail-game export/gameplay: NOT VERIFIED.
+- PMADDW/PMSUBW and remaining MMI multiply-accumulate/halfword operations still require implementation and differential validation.
+
+## [0.15.2] - 2027-01-02
+
+### MMI semantic integration
+- Added EE interpreter semantics for PABSW, PABSH, PADSBH, PSLLVW, PSRLVW, PSRAVW, PLZCW, PEXEH, PREVH, PEXEW, PROT3W, PINTEH, PINTH, PEXT5, PPAC5, PMFHI, PMFLO, PMTHI, PMTLO, PEXCH and PEXCW.
+- Added static-recompiler fallback emission through `EeRuntime::StepInterpreter` for those newly implemented operations, preventing recognized instructions from being emitted as unsupported traps.
+- Added regression tests for PABSW signed-min clamping, PADSBH lane behavior, PEXT5/PPAC5 round-trip and emitted interpreter fallback.
+- Bumped SDK version to 0.15.2 and Android versionCode to 74.
+
+### Validation boundaries
+- Linux Release host build: PASS.
+- Standalone MMI runtime regression harness: PASS.
+- GoogleTest source added but full GoogleTest suite not executed in this environment.
+- Android APK build and retail-game gameplay: NOT VERIFIED.
+- Other decoded MMI operations (including multiply/accumulate and MMI HI/LO transfer variants) still require semantic implementation and tests.
+
 ## [0.14.2] - 2027-01-02
 
 ### Fixed
@@ -587,3 +646,57 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 ### Validation
 - Linux Release host build completed for all SDK libraries and both CLI targets with GCC 14.2.0.
 - GoogleTest was not available locally; the unit-test target was not executed in this environment.
+
+## v0.15.0 - upstream source import and licensing
+
+- Changed the combined SDK distribution license to GPL-3.0 and included the full license text.
+- Vendored selected PS2Recomp recompiler, runtime and IOP source trees.
+- Vendored selected PCSX2 R5900/MMI/COP0/VU implementation sources.
+- Vendored selected ARMSX2 ARM64 GS vector and VU AOT sources.
+- Vendored the HMAWL disc extraction utility source.
+- Added upstream inventory and explicit integration-status documentation.
+- Imported sources are preserved with upstream license files; they are not yet linked into the SDK build graph. Functional integration requires adapters and differential tests.
+
+## [0.15.1] - 2027-01-02
+
+### Decoder integration
+- Expanded R5900 MMI0/MMI1/MMI2/MMI3 decoding using the upstream PS2Recomp MMI field definitions and the vendored PCSX2 opcode inventory as cross-checks.
+- Added missing MMI opcode identities and disassembly for PEXT5/PPAC5, PABSW/PABSH, PADSBH, multiply/accumulate, permutation, and additional MMI2/MMI3 operations.
+- Added regression coverage for the newly mapped groups and an invalid sub-function.
+
+### Scope
+- These changes improve decode/analysis coverage only. They do not yet implement semantic execution or C++ emission for every newly recognized MMI operation.
+
+## [0.15.4] - 2027-01-02
+
+### Added
+- Implemented the EE interpreter semantics for `PMADDUW` using two independent
+  unsigned 32x32-to-64 multiply-accumulate lanes and the corresponding HI/LO
+  pipeline state.
+- Extended the manual MMI regression executable to validate `PMADDUW`, including
+  accumulator seeding through `PMTHI`/`PMTLO` and result propagation to GPR/HI/LO.
+
+### Validation
+- GCC 14.2 Release build with warnings-as-errors: passed.
+- Manual MMI multiply/divide/accumulate regression: passed.
+
+### Limitations
+- `PMADDW`/`PMSUBW` and the halfword multiply-accumulate family remain unimplemented;
+  they are not claimed as supported by this release.
+- COP0/COP2 completeness, Android ARM64 runtime integration, and full HMSTH
+  exported-game execution remain outstanding.
+
+## [0.15.7] - 2027-01-02 (work in progress)
+
+### COP0 exception semantics
+- Exception entry now sets Cause.BD and records the branch address in EPC when an exception occurs in a delay slot.
+- Exception entry preserves Cause pending-interrupt bits, sets Status.EXL, and clears pending branch state.
+- ERET now returns through ErrorEPC when ERL is set; otherwise it returns through EPC, clearing the corresponding status bit.
+- Added manual and GoogleTest regression coverage for delay-slot exception metadata and ERET return selection.
+
+### Validation boundaries
+- GCC 14.2 C++20 Release build with warnings-as-errors: PASS.
+- Standalone COP0 exception regression: PASS.
+- Standalone extended MMI regression: PASS.
+- Full GoogleTest suite: NOT RUN (expected GTest target unavailable locally).
+- TLB operations, interrupt delivery/vector behavior, Android APK, and HMSTH gameplay remain unverified.

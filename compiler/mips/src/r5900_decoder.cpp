@@ -379,8 +379,7 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
         if (funct == 0x3E) { d.opcode = Opcode::Psrlw; d.is_supported = true; return d; }
         if (funct == 0x3F) { d.opcode = Opcode::Psraw; d.is_supported = true; return d; }
 
-        if (funct == 0x08) {  // MMI0
-            d.is_supported = true;
+        if (funct == 0x08) {  // MMI0; sa is the MMI0 sub-function
             switch (d.sa) {
                 case 0x00: d.opcode = Opcode::Paddw; break;
                 case 0x01: d.opcode = Opcode::Psubw; break;
@@ -405,16 +404,17 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
                 case 0x19: d.opcode = Opcode::Psubsb; break;
                 case 0x1A: d.opcode = Opcode::Pextlb; break;
                 case 0x1B: d.opcode = Opcode::Ppacb; break;
-                default:
-                    d.is_supported = false;
-                    d.note = "Unsupported MMI0 sa=" + std::to_string(d.sa);
-                    break;
+                case 0x1E: d.opcode = Opcode::Pext5; break;
+                case 0x1F: d.opcode = Opcode::Ppac5; break;
+                default: d.is_supported = false; d.note = "Unsupported MMI0 sa=" + std::to_string(d.sa); break;
             }
         } else if (funct == 0x28) {  // MMI1
-            d.is_supported = true;
             switch (d.sa) {
+                case 0x01: d.opcode = Opcode::Pabsw; break;
                 case 0x02: d.opcode = Opcode::Pceqw; break;
                 case 0x03: d.opcode = Opcode::Pminw; break;
+                case 0x04: d.opcode = Opcode::Padsbh; break;
+                case 0x05: d.opcode = Opcode::Pabsh; break;
                 case 0x06: d.opcode = Opcode::Pceqh; break;
                 case 0x07: d.opcode = Opcode::Pminh; break;
                 case 0x0A: d.opcode = Opcode::Pceqb; break;
@@ -428,36 +428,59 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
                 case 0x19: d.opcode = Opcode::Psubub; break;
                 case 0x1A: d.opcode = Opcode::Pextub; break;
                 case 0x1B: d.opcode = Opcode::Qfsrv; break;
-                default:
-                    d.is_supported = false;
-                    d.note = "Unsupported MMI1 sa=" + std::to_string(d.sa);
-                    break;
+                default: d.is_supported = false; d.note = "Unsupported MMI1 sa=" + std::to_string(d.sa); break;
             }
         } else if (funct == 0x09) {  // MMI2
-            d.is_supported = true;
             switch (d.sa) {
+                case 0x00: d.opcode = Opcode::Pmaddw; break;
+                case 0x02: d.opcode = Opcode::Psllvw; break;
+                case 0x03: d.opcode = Opcode::Psrlvw; break;
+                case 0x04: d.opcode = Opcode::Pmsubw; break;
+                case 0x08: d.opcode = Opcode::Pmfhi; break;
+                case 0x09: d.opcode = Opcode::Pmflo; break;
+                case 0x0A: d.opcode = Opcode::Pinth; break;
+                case 0x0C: d.opcode = Opcode::Pmultw; break;
+                case 0x0D: d.opcode = Opcode::Pdivw; break;
                 case 0x0E: d.opcode = Opcode::Pcpyld; break;
+                case 0x10: d.opcode = Opcode::Pmaddh; break;
+                case 0x11: d.opcode = Opcode::Phmadh; break;
                 case 0x12: d.opcode = Opcode::Pand; break;
                 case 0x13: d.opcode = Opcode::Pxor; break;
-                default:
-                    d.is_supported = false;
-                    d.note = "Unsupported MMI2 sa=" + std::to_string(d.sa);
-                    break;
+                case 0x14: d.opcode = Opcode::Pmsubh; break;
+                case 0x15: d.opcode = Opcode::Phmsbh; break;
+                case 0x1A: d.opcode = Opcode::Pexeh; break;
+                case 0x1B: d.opcode = Opcode::PrevH; break;
+                case 0x1C: d.opcode = Opcode::Pmulth; break;
+                case 0x1D: d.opcode = Opcode::Pdivbw; break;
+                case 0x1E: d.opcode = Opcode::Pexew; break;
+                case 0x1F: d.opcode = Opcode::Prot3w; break;
+                default: d.is_supported = false; d.note = "Unsupported MMI2 sa=" + std::to_string(d.sa); break;
             }
         } else if (funct == 0x29) {  // MMI3
-            d.is_supported = true;
             switch (d.sa) {
+                case 0x00: d.opcode = Opcode::Pmadduw; break;
+                case 0x03: d.opcode = Opcode::Psravw; break;
+                case 0x08: d.opcode = Opcode::Pmthi; break;
+                case 0x09: d.opcode = Opcode::Pmtlo; break;
+                case 0x0A: d.opcode = Opcode::Pinteh; break;
+                case 0x0C: d.opcode = Opcode::Pmultuw; break;
+                case 0x0D: d.opcode = Opcode::Pdivuw; break;
                 case 0x0E: d.opcode = Opcode::Pcpyud; break;
                 case 0x12: d.opcode = Opcode::Por; break;
                 case 0x13: d.opcode = Opcode::Pnor; break;
+                case 0x1A: d.opcode = Opcode::Pexch; break;
                 case 0x1B: d.opcode = Opcode::Pcpyh; break;
-                default:
-                    d.is_supported = false;
-                    d.note = "Unsupported MMI3 sa=" + std::to_string(d.sa);
-                    break;
+                case 0x1E: d.opcode = Opcode::Pexcw; break;
+                default: d.is_supported = false; d.note = "Unsupported MMI3 sa=" + std::to_string(d.sa); break;
             }
         } else {
+            d.is_supported = false;
             d.note = "Unsupported MMI funct=" + std::to_string(funct);
+        }
+        if (d.opcode != Opcode::Invalid && d.note.empty()) d.is_supported = true;
+        if (d.is_supported && d.opcode == Opcode::Invalid) {
+            d.is_supported = false;
+            d.note = "Unmapped MMI operation";
         }
         return d;
     }
@@ -736,6 +759,42 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Psllw:   o << "psllw " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
         case Opcode::Psrlw:   o << "psrlw " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
         case Opcode::Psraw:   o << "psraw " << rd << ", " << rt << ", " << static_cast<int>(d.sa); break;
+        case Opcode::Pabsw: o << "pabsw " << rd << ", " << rt; break;
+        case Opcode::Pabsh: o << "pabsh " << rd << ", " << rt; break;
+        case Opcode::Padsbh: o << "padsbh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pext5: o << "pext5 " << rd << ", " << rt; break;
+        case Opcode::Ppac5: o << "ppac5 " << rd << ", " << rt; break;
+        case Opcode::Plzcw: o << "plzcw " << rd << ", " << rt; break;
+        case Opcode::Pmfhl: o << "pmfhl " << rd; break;
+        case Opcode::Pmthl: o << "pmthl " << rt; break;
+        case Opcode::Psllvw: o << "psllvw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psrlvw: o << "psrlvw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmaddw: o << "pmaddw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmsubw: o << "pmsubw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmfhi: o << "pmfhi " << rd; break;
+        case Opcode::Pmflo: o << "pmflo " << rd; break;
+        case Opcode::Pinth: o << "pinth " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmultw: o << "pmultw " << rs << ", " << rt; break;
+        case Opcode::Pdivw: o << "pdivw " << rs << ", " << rt; break;
+        case Opcode::Pmaddh: o << "pmaddh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Phmadh: o << "phmadh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmsubh: o << "pmsubh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Phmsbh: o << "phmsbh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmulth: o << "pmulth " << rs << ", " << rt; break;
+        case Opcode::Pdivbw: o << "pdivbw " << rs << ", " << rt; break;
+        case Opcode::Pexeh: o << "pexeh " << rd << ", " << rt; break;
+        case Opcode::PrevH: o << "prevh " << rd << ", " << rt; break;
+        case Opcode::Pexew: o << "pexew " << rd << ", " << rt; break;
+        case Opcode::Prot3w: o << "prot3w " << rd << ", " << rt; break;
+        case Opcode::Pmadduw: o << "pmadduw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Psravw: o << "psravw " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmthi: o << "pmthi " << rt; break;
+        case Opcode::Pmtlo: o << "pmtlo " << rt; break;
+        case Opcode::Pinteh: o << "pinteh " << rd << ", " << rs << ", " << rt; break;
+        case Opcode::Pmultuw: o << "pmultuw " << rs << ", " << rt; break;
+        case Opcode::Pdivuw: o << "pdivuw " << rs << ", " << rt; break;
+        case Opcode::Pexch: o << "pexch " << rd << ", " << rt; break;
+        case Opcode::Pexcw: o << "pexcw " << rd << ", " << rt; break;
         case Opcode::AddS:    o << "add.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;
         case Opcode::SubS:    o << "sub.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;
         case Opcode::MulS:    o << "mul.s $f" << int(d.fd) << ", $f" << int(d.fs) << ", $f" << int(d.ft); break;

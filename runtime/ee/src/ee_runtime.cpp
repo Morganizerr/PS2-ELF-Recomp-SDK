@@ -3,10 +3,12 @@
 #include "ps2sdk/logger.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
 
+#include <bit>
 #include <algorithm>
 #include <cmath>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <iomanip>
 #include <sstream>
 
@@ -191,6 +193,27 @@ void EeRuntime::SetInterruptsEnabled(bool enabled) noexcept {
     } else {
         cop0_[kCop0Status] &= ~(1u << 16);
     }
+}
+
+void EeRuntime::ExecEret() noexcept {
+    constexpr u32 kStatusExceptionLevel = 1u << 1;
+    constexpr u32 kStatusErrorLevel = 1u << 2;
+
+    // ERET cancels any pending branch/delay-slot state. ERL has priority over EXL.
+    branch_pending_ = false;
+    branch_target_ = 0;
+    in_delay_slot_ = false;
+    nullify_delay_slot_ = false;
+
+    if ((cop0_[kCop0Status] & kStatusErrorLevel) != 0) {
+        cop0_[kCop0Status] &= ~kStatusErrorLevel;
+        pc_ = cop0_[kCop0ErrorEpc];
+    } else {
+        cop0_[kCop0Status] &= ~kStatusExceptionLevel;
+        pc_ = cop0_[kCop0Epc];
+    }
+    interrupts_enabled_ = (cop0_[kCop0Status] & (1u << 16)) != 0 ||
+                          (cop0_[kCop0Status] & 1u) != 0;
 }
 
 float EeRuntime::GetFpr(u8 reg) const noexcept {
@@ -552,8 +575,7 @@ void EeRuntime::SetExceptionHandler(ExceptionHandler handler) {
 
 void EeRuntime::HandleSyscall(GuestAddress pc) {
     ++stats_.syscall_count;
-    cop0_[kCop0Epc] = pc;
-    cop0_[kCop0Cause] = static_cast<u32>(ExceptionCode::Syscall) << 2;
+    RaiseException(ExceptionCode::Syscall, pc);
     const u32 syscall_id = GetGprU32(3);  // $v1 holds PS2 EE syscall number
     if (syscall_handler_) {
         syscall_handler_(*this, pc, syscall_id);
@@ -566,10 +588,25 @@ void EeRuntime::HandleBreak(GuestAddress pc) {
 
 void EeRuntime::RaiseException(ExceptionCode code, GuestAddress pc) {
     ++stats_.exception_count;
-    cop0_[kCop0Epc] = pc;
-    cop0_[kCop0Cause] = static_cast<u32>(code) << 2;
+
+    // MIPS/EE Cause preserves the pending-interrupt field while replacing
+    // ExcCode and setting BD when the exception occurred in a branch delay slot.
+    constexpr u32 kCausePendingInterruptMask = 0x0000FF00u;
+    constexpr u32 kCauseBranchDelay = 0x80000000u;
+    constexpr u32 kStatusExceptionLevel = 1u << 1;
+    const bool was_delay_slot = in_delay_slot_;
+    const GuestAddress exception_pc = was_delay_slot ? pc - 4u : pc;
+    const u32 exception_code = static_cast<u32>(code) & 0x1Fu;
+
+    cop0_[kCop0Epc] = exception_pc;
+    cop0_[kCop0Cause] = (cop0_[kCop0Cause] & kCausePendingInterruptMask) |
+        (exception_code << 2) | (was_delay_slot ? kCauseBranchDelay : 0u);
+    cop0_[kCop0Status] |= kStatusExceptionLevel;
+    interrupts_enabled_ = false;
+    ClearBranchState();
+
     if (exception_handler_) {
-        exception_handler_(*this, code, pc);
+        exception_handler_(*this, code, exception_pc);
     }
 }
 
@@ -839,11 +876,7 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         // COP0
         case mips::Opcode::Mfc0:    SetGprU32(d.rt, GetCop0(d.rd)); return true;
         case mips::Opcode::Mtc0:    SetCop0(d.rd, GetGprU32(d.rt)); return true;
-        case mips::Opcode::Eret:
-            branch_pending_ = false;
-            in_delay_slot_ = false;
-            pc_ = cop0_[kCop0Epc];
-            return true;
+        case mips::Opcode::Eret:    ExecEret(); return true;
         // COP1
         case mips::Opcode::Mtc1:    ExecMtc1(d.rt, d.fs); return true;
         case mips::Opcode::Mfc1:    ExecMfc1(d.rt, d.fs); return true;
@@ -935,6 +968,328 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Psllw:   ExecMmiShift(d.rd, d.rt, d.sa, 3); return true;
         case mips::Opcode::Psrlw:   ExecMmiShift(d.rd, d.rt, d.sa, 4); return true;
         case mips::Opcode::Psraw:   ExecMmiShift(d.rd, d.rt, d.sa, 5); return true;
+        // Additional MMI operations. Lane ordering follows the R5900 little-endian
+        // 128-bit GPR layout (lo: lanes 0..1/0..3, hi: remaining lanes).
+        case mips::Opcode::Pabsw: {
+            const Reg128 a = GetGpr128(d.rt);
+            Reg128 r{};
+            for (unsigned i = 0; i < 4; ++i) {
+                const u32 v = static_cast<u32>(i < 2 ? (a.lo >> (i * 32)) : (a.hi >> ((i - 2) * 32)));
+                const i32 sv = static_cast<i32>(v);
+                const u32 out = (v == 0x80000000u) ? 0x7fffffffu : static_cast<u32>(sv < 0 ? -static_cast<i64>(sv) : sv);
+                if (i < 2) r.lo |= static_cast<u64>(out) << (i * 32); else r.hi |= static_cast<u64>(out) << ((i - 2) * 32);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pabsh: {
+            const Reg128 a = GetGpr128(d.rt); Reg128 r{};
+            for (unsigned i = 0; i < 8; ++i) {
+                const u64 src = i < 4 ? a.lo : a.hi;
+                const u16 v = static_cast<u16>(src >> ((i & 3u) * 16));
+                const i16 sv = static_cast<i16>(v);
+                const u16 out = v == 0x8000u ? 0x7fffu : static_cast<u16>(sv < 0 ? -static_cast<i32>(sv) : sv);
+                if (i < 4) r.lo |= static_cast<u64>(out) << (i * 16); else r.hi |= static_cast<u64>(out) << ((i - 4) * 16);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Padsbh: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt); Reg128 r{};
+            for (unsigned i = 0; i < 8; ++i) {
+                const u16 av = static_cast<u16>((i < 4 ? a.lo : a.hi) >> ((i & 3u) * 16));
+                const u16 bv = static_cast<u16>((i < 4 ? b.lo : b.hi) >> ((i & 3u) * 16));
+                const u16 out = static_cast<u16>(i < 4 ? av - bv : av + bv);
+                if (i < 4) r.lo |= static_cast<u64>(out) << (i * 16); else r.hi |= static_cast<u64>(out) << ((i - 4) * 16);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Psllvw:
+        case mips::Opcode::Psrlvw:
+        case mips::Opcode::Psravw: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt); Reg128 r{};
+            for (unsigned i : {0u, 2u}) {
+                const u32 av = static_cast<u32>(i < 2 ? a.lo >> (i * 32) : a.hi >> ((i - 2) * 32));
+                const u32 bv = static_cast<u32>(i < 2 ? b.lo >> (i * 32) : b.hi >> ((i - 2) * 32));
+                const u32 sh = av & 31u;
+                u32 out = d.opcode == mips::Opcode::Psllvw ? (bv << sh) : d.opcode == mips::Opcode::Psrlvw ? (bv >> sh) : static_cast<u32>(static_cast<i32>(bv) >> sh);
+                if (i == 0) r.lo = static_cast<u64>(static_cast<i64>(static_cast<i32>(out))); else r.hi = static_cast<u64>(static_cast<i64>(static_cast<i32>(out)));
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Plzcw: {
+            const Reg128 a = GetGpr128(d.rs); Reg128 r{};
+            for (unsigned i = 0; i < 4; ++i) {
+                const u32 v = static_cast<u32>(i < 2 ? (a.lo >> (i * 32)) : (a.hi >> ((i - 2) * 32)));
+                const u32 count = v == 0 || v == 0xffffffffu ? 31u : (v & 0x80000000u ? static_cast<u32>(std::countl_one(v) - 1) : static_cast<u32>(std::countl_zero(v) - 1));
+                if (i < 2) r.lo |= static_cast<u64>(count) << (i * 32); else r.hi |= static_cast<u64>(count) << ((i - 2) * 32);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pexeh:
+        case mips::Opcode::PrevH:
+        case mips::Opcode::Pexch: {
+            const Reg128 a = GetGpr128(d.rt); Reg128 r{};
+            for (unsigned i = 0; i < 8; ++i) {
+                unsigned src = i;
+                if (d.opcode == mips::Opcode::Pexeh) { if ((i & 3u) == 0) src = i + 2; else if ((i & 3u) == 2) src = i - 2; }
+                else if (d.opcode == mips::Opcode::PrevH) src = (i & 4u) | (3u - (i & 3u));
+                else if ((i & 3u) == 1) src = i + 1; else if ((i & 3u) == 2) src = i - 1;
+                const u16 v = static_cast<u16>((src < 4 ? a.lo : a.hi) >> ((src & 3u) * 16));
+                if (i < 4) r.lo |= static_cast<u64>(v) << (i * 16); else r.hi |= static_cast<u64>(v) << ((i - 4) * 16);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pexew:
+        case mips::Opcode::Pexcw:
+        case mips::Opcode::Prot3w: {
+            const Reg128 a = GetGpr128(d.rt); Reg128 r{};
+            const unsigned order[4] = { d.opcode == mips::Opcode::Pexew ? 2u : d.opcode == mips::Opcode::Pexcw ? 0u : 1u,
+                d.opcode == mips::Opcode::Pexew ? 1u : d.opcode == mips::Opcode::Pexcw ? 2u : 2u,
+                d.opcode == mips::Opcode::Pexew ? 0u : d.opcode == mips::Opcode::Pexcw ? 1u : 0u, 3u };
+            for (unsigned i = 0; i < 4; ++i) { const unsigned src = order[i]; const u32 v = static_cast<u32>((src < 2 ? a.lo : a.hi) >> ((src & 1u) * 32)); if (i < 2) r.lo |= static_cast<u64>(v) << (i * 32); else r.hi |= static_cast<u64>(v) << ((i - 2) * 32); }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pinteh:
+        case mips::Opcode::Pinth: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt); Reg128 r{};
+            for (unsigned i = 0; i < 8; ++i) {
+                const bool from_a = (i & 1u) != 0;
+                const unsigned src = d.opcode == mips::Opcode::Pinteh ? i : ((i / 2) + (from_a ? 4u : 0u));
+                const Reg128& q = from_a ? a : b;
+                const u16 v = static_cast<u16>((src < 4 ? q.lo : q.hi) >> ((src & 3u) * 16));
+                if (i < 4) r.lo |= static_cast<u64>(v) << (i * 16); else r.hi |= static_cast<u64>(v) << ((i - 4) * 16);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pext5:
+        case mips::Opcode::Ppac5: {
+            const Reg128 a = GetGpr128(d.rt); Reg128 r{};
+            for (unsigned i = 0; i < 4; ++i) {
+                const u32 v = static_cast<u32>(i < 2 ? (a.lo >> (i * 32)) : (a.hi >> ((i - 2) * 32)));
+                const u32 out = d.opcode == mips::Opcode::Pext5
+                    ? (((v & 0x1fu) << 3) | ((v & 0x3e0u) << 6) | ((v & 0x7c00u) << 9) | ((v & 0x8000u) << 16))
+                    : (((v >> 3) & 0x1fu) | ((v >> 6) & 0x3e0u) | ((v >> 9) & 0x7c00u) | ((v >> 16) & 0x8000u));
+                if (i < 2) r.lo |= static_cast<u64>(out) << (i * 32); else r.hi |= static_cast<u64>(out) << ((i - 2) * 32);
+            }
+            SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pmfhi: SetGpr128(d.rd, Reg128{hi_, hi1_}); return true;
+        case mips::Opcode::Pmflo: SetGpr128(d.rd, Reg128{lo_, lo1_}); return true;
+        case mips::Opcode::Pmthi: { const Reg128 a = GetGpr128(d.rs); hi_ = a.lo; hi1_ = a.hi; return true; }
+        case mips::Opcode::Pmtlo: { const Reg128 a = GetGpr128(d.rs); lo_ = a.lo; lo1_ = a.hi; return true; }
+        // MMI multiply/divide pipeline operations. The two active word lanes
+        // are word 0 (pipeline 0) and word 2 (pipeline 1); each pipeline owns
+        // an independent 64-bit HI/LO accumulator.
+        case mips::Opcode::Pmultw:
+        case mips::Opcode::Pmultuw: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            const u32 av[2] = {static_cast<u32>(a.lo), static_cast<u32>(a.hi)};
+            const u32 bv[2] = {static_cast<u32>(b.lo), static_cast<u32>(b.hi)};
+            u64 products[2]{};
+            for (unsigned lane = 0; lane < 2; ++lane) {
+                if (d.opcode == mips::Opcode::Pmultw)
+                    products[lane] = static_cast<u64>(static_cast<i64>(static_cast<i32>(av[lane])) * static_cast<i64>(static_cast<i32>(bv[lane])));
+                else
+                    products[lane] = static_cast<u64>(av[lane]) * static_cast<u64>(bv[lane]);
+            }
+            lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(products[0])));
+            hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(products[0] >> 32)));
+            lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(products[1])));
+            hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(products[1] >> 32)));
+            SetGpr128(d.rd, Reg128{products[0], products[1]});
+            return true;
+        }
+        // Signed word multiply-accumulate/subtract. The R5900 has two active
+        // 32-bit pipelines (word 0 and word 2); LO/HI hold their accumulators.
+        case mips::Opcode::Pmaddw:
+        case mips::Opcode::Pmsubw: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            const u32 av[2] = {static_cast<u32>(a.lo), static_cast<u32>(a.hi)};
+            const u32 bv[2] = {static_cast<u32>(b.lo), static_cast<u32>(b.hi)};
+            u32 out_words[4]{};
+            u64* lo_pipe[2] = {&lo_, &lo1_};
+            u64* hi_pipe[2] = {&hi_, &hi1_};
+            for (unsigned lane = 0; lane < 2; ++lane) {
+                const i64 product = static_cast<i64>(static_cast<i32>(av[lane])) *
+                                    static_cast<i64>(static_cast<i32>(bv[lane]));
+                const u32 old_lo = static_cast<u32>(*lo_pipe[lane]);
+                const i32 old_hi = static_cast<i32>(static_cast<u32>(*hi_pipe[lane]));
+                i64 high_numerator = static_cast<i64>(old_hi) * 0x100000000ll;
+                u32 low = 0;
+                if (d.opcode == mips::Opcode::Pmaddw) {
+                    high_numerator += product;
+                    // PCSX2 models the documented R5900 PMADDW multiplier
+                    // quirk: the low pipeline has an additional correction for
+                    // specific sign-boundary operand patterns.
+                    if (lane == 0 &&
+                        ((bv[lane] & 0x7fffffffu) == 0u ||
+                         (bv[lane] & 0x7fffffffu) == 0x7fffffffu) &&
+                        av[lane] != bv[lane]) {
+                        high_numerator += 0x70000000ll;
+                    }
+                    low = old_lo + static_cast<u32>(product);
+                } else {
+                    high_numerator -= product;
+                    low = old_lo - static_cast<u32>(product);
+                }
+                // The R5900 multiply path uses 0xffffffff as its divisor in
+                // this accumulator correction, rather than an ideal 2^32.
+                const u32 high = static_cast<u32>(static_cast<i32>(high_numerator / 0xffffffffll));
+                *lo_pipe[lane] = static_cast<u64>(static_cast<i64>(static_cast<i32>(low)));
+                *hi_pipe[lane] = static_cast<u64>(static_cast<i64>(static_cast<i32>(high)));
+                out_words[lane * 2] = low;
+                out_words[lane * 2 + 1] = high;
+            }
+            SetGpr128(d.rd, Reg128{
+                static_cast<u64>(out_words[0]) | (static_cast<u64>(out_words[1]) << 32),
+                static_cast<u64>(out_words[2]) | (static_cast<u64>(out_words[3]) << 32)});
+            return true;
+        }
+        // Halfword multiply/accumulate family. The four 32-bit accumulator
+        // lanes are split across LO and HI, matching the PCSX2 R5900 model.
+        case mips::Opcode::Pmaddh:
+        case mips::Opcode::Pmsubh:
+        case mips::Opcode::Pmulth: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            auto get16 = [](const Reg128& v, unsigned lane) -> i16 {
+                const u64 word = lane < 4 ? v.lo : v.hi;
+                return static_cast<i16>(static_cast<u16>(word >> ((lane & 3u) * 16)));
+            };
+            u32 out[4]{};
+            u32 lo_words[4] = {static_cast<u32>(lo_), static_cast<u32>(lo_ >> 32),
+                               static_cast<u32>(lo1_), static_cast<u32>(lo1_ >> 32)};
+            u32 hi_words[4] = {static_cast<u32>(hi_), static_cast<u32>(hi_ >> 32),
+                               static_cast<u32>(hi1_), static_cast<u32>(hi1_ >> 32)};
+            for (unsigned lane = 0; lane < 8; ++lane) {
+                const i32 product = static_cast<i32>(get16(a, lane)) * static_cast<i32>(get16(b, lane));
+                const bool writes_hi = (lane >= 2 && lane < 4) || lane >= 6;
+                const unsigned word_index = lane < 2 ? lane : lane < 4 ? lane - 2 : lane < 6 ? lane - 2 : lane - 4;
+                u32& accumulator = writes_hi ? hi_words[word_index] : lo_words[word_index];
+                const u32 product_bits = static_cast<u32>(product);
+                if (d.opcode == mips::Opcode::Pmulth) accumulator = product_bits;
+                else if (d.opcode == mips::Opcode::Pmaddh) accumulator += product_bits;
+                else accumulator -= product_bits;
+            }
+            lo_ = static_cast<u64>(lo_words[0]) | (static_cast<u64>(lo_words[1]) << 32);
+            lo1_ = static_cast<u64>(lo_words[2]) | (static_cast<u64>(lo_words[3]) << 32);
+            hi_ = static_cast<u64>(hi_words[0]) | (static_cast<u64>(hi_words[1]) << 32);
+            hi1_ = static_cast<u64>(hi_words[2]) | (static_cast<u64>(hi_words[3]) << 32);
+            out[0] = lo_words[0]; out[1] = hi_words[0];
+            out[2] = lo_words[2]; out[3] = hi_words[2];
+            SetGpr128(d.rd, Reg128{
+                static_cast<u64>(out[0]) | (static_cast<u64>(out[1]) << 32),
+                static_cast<u64>(out[2]) | (static_cast<u64>(out[3]) << 32)});
+            return true;
+        }
+        case mips::Opcode::Phmadh:
+        case mips::Opcode::Phmsbh: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            auto get16 = [](const Reg128& v, unsigned lane) -> i16 {
+                const u64 word = lane < 4 ? v.lo : v.hi;
+                return static_cast<i16>(static_cast<u16>(word >> ((lane & 3u) * 16)));
+            };
+            u32 lo_words[4] = {static_cast<u32>(lo_), static_cast<u32>(lo_ >> 32),
+                               static_cast<u32>(lo1_), static_cast<u32>(lo1_ >> 32)};
+            u32 hi_words[4] = {static_cast<u32>(hi_), static_cast<u32>(hi_ >> 32),
+                               static_cast<u32>(hi1_), static_cast<u32>(hi1_ >> 32)};
+            for (unsigned pair = 0; pair < 4; ++pair) {
+                const i32 p0 = static_cast<i32>(get16(a, pair * 2)) * static_cast<i32>(get16(b, pair * 2));
+                const i32 p1 = static_cast<i32>(get16(a, pair * 2 + 1)) * static_cast<i32>(get16(b, pair * 2 + 1));
+                const u32 first = static_cast<u32>(p1);
+                const u32 combined = static_cast<u32>(d.opcode == mips::Opcode::Phmadh ? p0 + p1 : p1 - p0);
+                const bool writes_hi = (pair & 1u) != 0;
+                u32* bank = writes_hi ? hi_words : lo_words;
+                const unsigned ix = (pair / 2u) * 2u;
+                bank[ix] = combined;
+                bank[ix + 1u] = d.opcode == mips::Opcode::Phmadh ? first : ~first;
+            }
+            lo_ = static_cast<u64>(lo_words[0]) | (static_cast<u64>(lo_words[1]) << 32);
+            lo1_ = static_cast<u64>(lo_words[2]) | (static_cast<u64>(lo_words[3]) << 32);
+            hi_ = static_cast<u64>(hi_words[0]) | (static_cast<u64>(hi_words[1]) << 32);
+            hi1_ = static_cast<u64>(hi_words[2]) | (static_cast<u64>(hi_words[3]) << 32);
+            SetGpr128(d.rd, Reg128{
+                static_cast<u64>(lo_words[0]) | (static_cast<u64>(hi_words[0]) << 32),
+                static_cast<u64>(lo_words[2]) | (static_cast<u64>(hi_words[2]) << 32)});
+            return true;
+        }
+        case mips::Opcode::Pdivbw: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            auto get32 = [](const Reg128& v, unsigned lane) -> u32 {
+                const u64 word = lane < 2 ? v.lo : v.hi;
+                return static_cast<u32>(word >> ((lane & 1u) * 32));
+            };
+            u32 q[4]{}, rem[4]{};
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                const i32 numerator = static_cast<i32>(get32(a, lane));
+                const i16 denominator = static_cast<i16>(static_cast<u16>(b.lo));
+                if (denominator == 0) {
+                    q[lane] = numerator < 0 ? 1u : 0xffffffffu;
+                    rem[lane] = static_cast<u32>(numerator);
+                } else if (numerator == std::numeric_limits<i32>::min() && denominator == -1) {
+                    q[lane] = 0x80000000u;
+                    rem[lane] = 0;
+                } else {
+                    q[lane] = static_cast<u32>(numerator / denominator);
+                    rem[lane] = static_cast<u32>(numerator % denominator);
+                }
+            }
+            lo_ = static_cast<u64>(q[0]) | (static_cast<u64>(q[1]) << 32);
+            lo1_ = static_cast<u64>(q[2]) | (static_cast<u64>(q[3]) << 32);
+            hi_ = static_cast<u64>(rem[0]) | (static_cast<u64>(rem[1]) << 32);
+            hi1_ = static_cast<u64>(rem[2]) | (static_cast<u64>(rem[3]) << 32);
+            SetGpr128(d.rd, Reg128{
+                static_cast<u64>(q[0]) | (static_cast<u64>(rem[0]) << 32),
+                static_cast<u64>(q[2]) | (static_cast<u64>(rem[2]) << 32)});
+            return true;
+        }
+
+        // PMADDUW performs two independent unsigned word multiply-accumulates.
+        // Each active lane (word 0 and word 2) accumulates into its own
+        // 64-bit HI:LO pipeline and writes the 64-bit result to the matching
+        // 64-bit destination lane. Arithmetic wraps modulo 2^64.
+        case mips::Opcode::Pmadduw: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            const u32 av[2] = {static_cast<u32>(a.lo), static_cast<u32>(a.hi)};
+            const u32 bv[2] = {static_cast<u32>(b.lo), static_cast<u32>(b.hi)};
+            const u64 accum[2] = {
+                (static_cast<u64>(static_cast<u32>(hi_)) << 32) | static_cast<u32>(lo_),
+                (static_cast<u64>(static_cast<u32>(hi1_)) << 32) | static_cast<u32>(lo1_)
+            };
+            const u64 result[2] = {
+                accum[0] + static_cast<u64>(av[0]) * static_cast<u64>(bv[0]),
+                accum[1] + static_cast<u64>(av[1]) * static_cast<u64>(bv[1])
+            };
+            lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(result[0])));
+            hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(result[0] >> 32)));
+            lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(result[1])));
+            hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(result[1] >> 32)));
+            SetGpr128(d.rd, Reg128{result[0], result[1]});
+            return true;
+        }
+        case mips::Opcode::Pdivw:
+        case mips::Opcode::Pdivuw: {
+            const Reg128 a = GetGpr128(d.rs), b = GetGpr128(d.rt);
+            const u32 av[2] = {static_cast<u32>(a.lo), static_cast<u32>(a.hi)};
+            const u32 bv[2] = {static_cast<u32>(b.lo), static_cast<u32>(b.hi)};
+            u64 quotients[2]{};
+            for (unsigned lane = 0; lane < 2; ++lane) {
+                u32 q = 0, rem = 0;
+                if (d.opcode == mips::Opcode::Pdivw) {
+                    const i32 x = static_cast<i32>(av[lane]), y = static_cast<i32>(bv[lane]);
+                    if (y == 0) { q = x < 0 ? 1u : 0xffffffffu; rem = av[lane]; }
+                    else if (x == std::numeric_limits<i32>::min() && y == -1) { q = 0x80000000u; rem = 0; }
+                    else { q = static_cast<u32>(x / y); rem = static_cast<u32>(x % y); }
+                } else {
+                    if (bv[lane] == 0) { q = 0xffffffffu; rem = av[lane]; }
+                    else { q = av[lane] / bv[lane]; rem = av[lane] % bv[lane]; }
+                }
+                quotients[lane] = static_cast<u64>(q) | (static_cast<u64>(rem) << 32);
+            }
+            lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(quotients[0])));
+            hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(quotients[0] >> 32)));
+            lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(quotients[1])));
+            hi1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(quotients[1] >> 32)));
+            return true;
+        }
         case mips::Opcode::Syscall: HandleSyscall(pc); return true;
         case mips::Opcode::Break:   HandleBreak(pc); return true;
         default:

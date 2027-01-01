@@ -153,6 +153,8 @@ public:
     void SetCop0(u8 reg, u32 value) noexcept;
     [[nodiscard]] bool InterruptsEnabled() const noexcept { return interrupts_enabled_; }
     void SetInterruptsEnabled(bool enabled) noexcept;
+    // Execute R5900 ERET semantics (ERL/ErrorEPC takes precedence over EXL/EPC).
+    void ExecEret() noexcept;
 
     // COP1 single-precision FPU registers, accumulator, condition bit, & control regs
     [[nodiscard]] float GetFpr(u8 reg) const noexcept;

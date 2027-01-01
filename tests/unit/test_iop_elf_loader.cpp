@@ -55,7 +55,7 @@ TEST(IopElfLoaderTest, RejectsSegmentsOutsideIopRam) {
     const auto elf = MakeIopElf(0x001FFFFCu);
     std::string error;
     EXPECT_FALSE(iop.LoadElfModule("BAD.IRX", elf, nullptr, &error));
-    EXPECT_NE(error.find("outside 2 MiB IOP RAM"), std::string::npos);
+    EXPECT_NE(error.find("outside supported 2 MiB IOP RAM aliases"), std::string::npos);
     EXPECT_EQ(iop.Modules().size(), 0u);
 }
 
