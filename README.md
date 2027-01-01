@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.9.34
+# PS2-ELF-Recomp-SDK v0.10.1
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -21,10 +21,10 @@ ELF32 / ISO9660 -> ElfAnalyzer -> R5900Decoder -> FunctionAnalyzer (CFG + Xrefs)
 | `compiler/mips` | Implemented (core + MMI) | R5900 decoder & disassembler with explicit unsupported diagnostics |
 | `compiler/analysis` | Implemented | CFG predecessors, function discovery, xrefs, recursion, jump-table hints |
 | `compiler/ir` | Implemented | Typed linear IR with safe `O0`/`O1`/`O2` passes |
-| `compiler/recompiler` | Implemented | C++20 codegen preserving branch delay slots + IR/opt stats |
+| `compiler/recompiler` | Partial | C++20 codegen with EE semantic helpers; not direct native ARM64 lowering |
 | `runtime/ee` | Implemented | GPR/HI/LO/COP0/COP1/MMI, interpreter fallback, `SaveState`/`LoadState` |
 | `runtime/vu0` | Partially implemented | VF/VI/ACC/Q/P/I, flags, `VDiv`/`VSqrt`/`VClipW`, micro-step FMAC |
-| `runtime/iop` | Partially implemented | 2 MB RAM, R3000A subset interpreter, IRQ status/mask, timers |
+| `runtime/iop` | Partially implemented | Alias-checked 2 MB RAM, R3000A subset interpreter with common branch delay slots, IRQ status/mask, timers |
 | `runtime/dma`, `runtime/sif` | Implemented | Normal & source-chain DMA tags, SIF RPC/CMD dispatch |
 | `runtime/vif`, `runtime/gif` | Implemented (core) | VIF command/MPG/DIRECT/UNPACK & GIF PACKED/REGLIST/IMAGE |
 | `runtime/gs` | Partially implemented | RGBA32 FB, 32-bit zbuf, scissor, alpha test, alpha blend, primitives |
@@ -53,21 +53,14 @@ The current `StaticRecompiler` emits C++20 functions that call `EeRuntime` seman
 
 The `dependencies` command inventories disc files and candidate ELF/IRX modules. It does not yet resolve runtime module imports/exports or prove load order. LOADFILE RPC is explicitly unsupported until a real IOP module loader exists; this avoids returning a fake success for modules that were never loaded.
 
-See `docs/audit-v0.9.34.md` for this update's scope and verification boundaries.
+See `docs/audit-v0.10.1.md` for this update's scope and verification boundaries.
 
-## Verification Summary (v0.6.4)
+## Verification Summary (v0.10.1)
 
-- **Linux Release build:** verified locally; CLI targets `ps2recomp` and `ps2sdk` linked successfully. The v0.6.4 Linux Release build completed with `PS2SDK_BUILD_TESTS=OFF` and `PS2SDK_WARNINGS_AS_ERRORS=ON` (`-Wall -Wextra -Wpedantic -Werror`).
-- **Disc input smoke tests:** generated minimal cooked ISO, raw 2352-byte Mode 1 BIN, and raw 2352-byte Mode 2/Form 1 BIN fixtures; all listed ISO9660 entries, extracted a synthetic BOOT2 ELF, and generated C++20 output through the CLI. Regression tests for cooked ISO and raw BIN were added; the GoogleTest suite itself was not run locally.
-- **GoogleTest:** not run in this verification environment. CI or a host with GoogleTest is still required for the complete unit suite.
-- **Android APK / NDK:** configured in GitHub Actions but not built in the local audit environment. Do not treat workflow configuration as proof of a successful APK.
-- **Vulkan:** current `GsVulkanBackend` is a software GS framebuffer/staging backend. It does not implement GPU GS rendering or swapchain presentation.
-- **Game compatibility:** no commercial PS2 game compatibility is claimed. Use synthetic/homebrew ELF tests first.
-
-
-## v0.6.4 — ISO and raw BIN disc input
-
-- CLI `recompile` now accepts a direct ELF32 file or a PS2 ISO/raw BIN disc image. For disc images it reads `SYSTEM.CNF`, extracts the `BOOT2` ELF, and recompiles that executable. Disc images are streamed sector-by-sector; the CLI does not load multi-gigabyte images into RAM.
-- CDVD extraction recognizes cooked 2048-byte ISO sectors and raw 2352/2448-byte BIN sectors (Mode 1 offset 16; Mode 2/Form 1 offset 24).
-- Android file classification and BOOT2 extraction accept the same raw BIN layouts; the file picker remains format-agnostic.
-- This release does **not** claim complete R5900/VU0/MMI coverage. The unsupported report remains authoritative and must be reduced by implementing and testing instruction semantics, not by suppressing diagnostics.
+- **Linux Release build:** verified with GCC 14.2.0, C++20, `-Wall -Wextra -Wpedantic -Werror`; `ps2recomp` and `ps2sdk` linked successfully.
+- **GoogleTest:** not run in this environment. Test sources are included and GitHub Actions is configured to run them.
+- **Android APK / NDK:** not built in this environment; CI configuration is not proof of a successful APK.
+- **IOP loader:** PT_LOAD ELF32/MIPS ET_EXEC mapping is supported with segment bounds, overlap, alignment, duplicate-name and IOP RAM alias validation. Relocatable IRX (ET_REL), symbol resolution, relocation and module start/stop remain unsupported.
+- **Native recompilation:** generated C++ is compiled by the host/Android compiler but still calls `EeRuntime` semantic helpers. This is an interpreter-backed C++ translation layer, not a direct/self-contained R5900-to-ARM64 code generator.
+- **Graphics/audio:** GS software path, Vulkan staging/probe, and SPU2 foundations are partial. A complete GS Vulkan renderer, VU microprogram compatibility and Android audio output are not claimed.
+- **Game compatibility:** no retail-game boot or gameplay is claimed. Homebrew Lab is a validation harness, not the final game runtime.

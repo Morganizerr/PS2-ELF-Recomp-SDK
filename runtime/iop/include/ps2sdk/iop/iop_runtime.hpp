@@ -43,6 +43,8 @@ public:
         hi_ = 0;
         lo_ = 0;
         pc_ = 0;
+        branch_pending_ = false;
+        branch_target_ = 0;
         irq_stat_ = 0;
         irq_mask_ = 0;
         timers_ = IopTimers{};
@@ -57,7 +59,7 @@ public:
     [[nodiscard]] u32 GetHi() const noexcept { return hi_; }
     [[nodiscard]] u32 GetLo() const noexcept { return lo_; }
     [[nodiscard]] u32 GetPc() const noexcept { return pc_; }
-    void SetPc(u32 pc) noexcept { pc_ = pc; }
+    void SetPc(u32 pc) noexcept { pc_ = pc; branch_pending_ = false; }
 
     // Interrupt controller state
     void RaiseIrq(u32 mask) noexcept { irq_stat_ |= mask; }
@@ -69,36 +71,54 @@ public:
     [[nodiscard]] const IopTimers& Timers() const noexcept { return timers_; }
 
     // Bounds-checked IOP RAM access
+    // Translate only documented IOP RAM aliases. Do not mask arbitrary addresses:
+    // that made invalid MMIO/ROM addresses silently alias the first 2 MiB of RAM.
+    [[nodiscard]] static bool TranslateRamAddress(u32 addr, std::size_t size,
+                                                   std::size_t* physical) noexcept {
+        u32 base = 0;
+        if (addr < kIopRamSize) base = 0u;                         // KUSEG
+        else if (addr >= 0x80000000u && addr < 0x80200000u) base = 0x80000000u; // KSEG0
+        else if (addr >= 0xA0000000u && addr < 0xA0200000u) base = 0xA0000000u; // KSEG1
+        else return false;
+        const u32 offset = addr - base;
+        if (size > kIopRamSize - offset) return false;
+        if (physical != nullptr) *physical = static_cast<std::size_t>(offset);
+        return true;
+    }
+
     [[nodiscard]] u8 Read8(u32 addr) const noexcept {
-        const std::size_t off = addr & 0x001FFFFFu;
-        return off < ram_.size() ? ram_[off] : 0;
+        std::size_t off = 0;
+        return TranslateRamAddress(addr, 1u, &off) ? ram_[off] : 0;
     }
     [[nodiscard]] u32 Read32(u32 addr) const noexcept {
-        const std::size_t off = addr & 0x001FFFFFu;
-        if (off + 4 > ram_.size()) return 0;
+        std::size_t off = 0;
+        if ((addr & 3u) != 0u || !TranslateRamAddress(addr, 4u, &off)) return 0;
         u32 v = 0;
         std::memcpy(&v, ram_.data() + off, 4);
         return v;
     }
     void Write8(u32 addr, u8 val) noexcept {
-        const std::size_t off = addr & 0x001FFFFFu;
-        if (off < ram_.size()) ram_[off] = val;
+        std::size_t off = 0;
+        if (TranslateRamAddress(addr, 1u, &off)) ram_[off] = val;
     }
     void Write32(u32 addr, u32 val) noexcept {
-        const std::size_t off = addr & 0x001FFFFFu;
-        if (off + 4 <= ram_.size()) std::memcpy(ram_.data() + off, &val, 4);
+        std::size_t off = 0;
+        if ((addr & 3u) == 0u && TranslateRamAddress(addr, 4u, &off))
+            std::memcpy(ram_.data() + off, &val, 4);
     }
 
-    // Copy a byte range into IOP RAM without wrapping across the 2 MiB boundary.
+    // Byte-range access accepts KUSEG/KSEG0/KSEG1 aliases and never wraps.
     bool WriteBytes(u32 addr, std::span<const u8> bytes) noexcept {
-        if (addr > kIopRamSize || bytes.size() > kIopRamSize - addr) return false;
-        if (!bytes.empty()) std::memcpy(ram_.data() + addr, bytes.data(), bytes.size());
+        std::size_t off = 0;
+        if (!TranslateRamAddress(addr, bytes.size(), &off)) return false;
+        if (!bytes.empty()) std::memcpy(ram_.data() + off, bytes.data(), bytes.size());
         return true;
     }
 
     bool ReadBytes(u32 addr, std::span<u8> out) const noexcept {
-        if (addr > kIopRamSize || out.size() > kIopRamSize - addr) return false;
-        if (!out.empty()) std::memcpy(out.data(), ram_.data() + addr, out.size());
+        std::size_t off = 0;
+        if (!TranslateRamAddress(addr, out.size(), &off)) return false;
+        if (!out.empty()) std::memcpy(out.data(), ram_.data() + off, out.size());
         return true;
     }
 
@@ -129,10 +149,23 @@ public:
                    (static_cast<u32>(image[off + 3u]) << 24u);
         };
 
+        constexpr u16 kElfTypeExec = 2u;
         constexpr u16 kElfMachineMips = 8u;
         constexpr u32 kPtLoad = 1u;
+        if (rd16(16u) != kElfTypeExec)
+            return fail("IOP segment mapper requires ELF ET_EXEC; relocatable IRX ET_REL is not supported");
         if (rd16(18u) != kElfMachineMips) return fail("ELF machine is not MIPS");
-        const u32 entry = rd32(24u);
+        if (rd32(20u) != 1u) return fail("Unsupported ELF header version");
+        if (name.empty()) return fail("IOP module name is empty");
+        if (FindModule(name) != nullptr) return fail("IOP module is already registered");
+        const u32 entry_raw = rd32(24u);
+        const auto normalize_addr = [](u32 addr, u32 size, u32* physical) noexcept {
+            std::size_t translated = 0;
+            if (!TranslateRamAddress(addr, size, &translated)) return false;
+            *physical = static_cast<u32>(translated);
+            return true;
+        };
+        u32 entry = 0;
         const u32 phoff = rd32(28u);
         const u16 ehsize = rd16(40u);
         const u16 phentsize = rd16(42u);
@@ -155,17 +188,30 @@ public:
             const u32 vaddr = rd32(ph + 8u);
             const u32 filesz = rd32(ph + 16u);
             const u32 memsz = rd32(ph + 20u);
+            const u32 align = rd32(ph + 28u);
             if (filesz > memsz) return fail("PT_LOAD filesz exceeds memsz");
             if (static_cast<u64>(offset) + filesz > image.size())
                 return fail("PT_LOAD file range exceeds ELF image");
-            if (static_cast<u64>(vaddr) + memsz > kIopRamSize)
-                return fail("PT_LOAD segment is outside 2 MiB IOP RAM");
+            if (align > 1u && ((align & (align - 1u)) != 0u || (vaddr % align) != (offset % align)))
+                return fail("PT_LOAD has invalid alignment or offset/address congruence");
             if (memsz == 0u) continue;
+            u32 physical = 0;
+            if (!normalize_addr(vaddr, memsz, &physical))
+                return fail("PT_LOAD segment is outside supported 2 MiB IOP RAM aliases");
             if (memsz > kIopRamSize - total) return fail("Total PT_LOAD memory exceeds 2 MiB IOP RAM");
-            segments.push_back(Segment{vaddr, memsz, offset, filesz});
+            for (const auto& previous : segments) {
+                const u64 a0 = physical, a1 = static_cast<u64>(physical) + memsz;
+                const u64 b0 = previous.addr, b1 = static_cast<u64>(previous.addr) + previous.memsz;
+                if (a0 < b1 && b0 < a1) return fail("PT_LOAD segments overlap in IOP RAM");
+            }
+            segments.push_back(Segment{physical, memsz, offset, filesz});
             total += memsz;
-            if (entry >= vaddr && static_cast<u64>(entry) < static_cast<u64>(vaddr) + memsz)
+            u32 entry_phys = 0;
+            if (normalize_addr(entry_raw, 1u, &entry_phys) &&
+                entry_phys >= physical && static_cast<u64>(entry_phys) < static_cast<u64>(physical) + memsz) {
                 entry_in_segment = true;
+                entry = entry_phys;
+            }
         }
         if (segments.empty()) return fail("ELF contains no non-empty PT_LOAD segments");
         if (!entry_in_segment) return fail("ELF entry point is not inside a loaded segment");
@@ -198,6 +244,12 @@ public:
         const u16 uimm = static_cast<u16>(raw & 0xFFFFu);
         const i32 simm = static_cast<i32>(static_cast<i16>(uimm));
 
+        // MIPS-I/R3000A control transfers execute one delay-slot instruction.
+        // The target selected by the previous instruction is committed only
+        // after the current instruction (the delay slot) has executed.
+        const bool executing_delay_slot = branch_pending_;
+        const u32 delayed_target = branch_target_;
+        branch_pending_ = false;
         u32 target_pc = next_pc;
         bool ok = true;
 
@@ -206,8 +258,8 @@ public:
                 case 0x00: SetGpr(rd, GetGpr(rt) << sa); break;                                  // SLL / NOP
                 case 0x02: SetGpr(rd, GetGpr(rt) >> sa); break;                                  // SRL
                 case 0x03: SetGpr(rd, static_cast<u32>(static_cast<i32>(GetGpr(rt)) >> sa)); break; // SRA
-                case 0x08: target_pc = GetGpr(rs); break;                                        // JR
-                case 0x09: target_pc = GetGpr(rs); SetGpr(rd, next_pc); break;                   // JALR
+                case 0x08: branch_pending_ = true; branch_target_ = GetGpr(rs); break;           // JR
+                case 0x09: branch_pending_ = true; branch_target_ = GetGpr(rs); SetGpr(rd, pc_ + 8u); break; // JALR
                 case 0x10: SetGpr(rd, hi_); break;                                               // MFHI
                 case 0x12: SetGpr(rd, lo_); break;                                               // MFLO
                 case 0x20:
@@ -224,10 +276,10 @@ public:
             }
         } else {
             switch (op) {
-                case 0x02: target_pc = (next_pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2); break; // J
-                case 0x03: SetGpr(31, next_pc); target_pc = (next_pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2); break; // JAL
-                case 0x04: if (GetGpr(rs) == GetGpr(rt)) target_pc = next_pc + static_cast<u32>(simm << 2); break; // BEQ
-                case 0x05: if (GetGpr(rs) != GetGpr(rt)) target_pc = next_pc + static_cast<u32>(simm << 2); break; // BNE
+                case 0x02: branch_pending_ = true; branch_target_ = (next_pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2); break; // J
+                case 0x03: SetGpr(31, pc_ + 8u); branch_pending_ = true; branch_target_ = (next_pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2); break; // JAL
+                case 0x04: branch_pending_ = true; branch_target_ = (GetGpr(rs) == GetGpr(rt)) ? next_pc + static_cast<u32>(simm * 4) : pc_ + 8u; break; // BEQ
+                case 0x05: branch_pending_ = true; branch_target_ = (GetGpr(rs) != GetGpr(rt)) ? next_pc + static_cast<u32>(simm * 4) : pc_ + 8u; break; // BNE
                 case 0x08:
                 case 0x09: SetGpr(rt, GetGpr(rs) + static_cast<u32>(simm)); break;               // ADDI/ADDIU
                 case 0x0A: SetGpr(rt, static_cast<i32>(GetGpr(rs)) < simm ? 1u : 0u); break;     // SLTI
@@ -245,6 +297,7 @@ public:
             }
         }
 
+        if (executing_delay_slot) target_pc = delayed_target;
         pc_ = target_pc;
         timers_.Tick(1);
         ++steps_executed_;
@@ -260,7 +313,15 @@ public:
         return count;
     }
 
-    void RegisterModule(IopModuleInfo info) { modules_.push_back(std::move(info)); }
+    // Register only unique, in-range module descriptors. This method does not
+    // imply that an IRX has been relocated or initialized.
+    bool RegisterModule(IopModuleInfo info) {
+        if (info.name.empty() || FindModule(info.name) != nullptr) return false;
+        if (info.load_addr >= kIopRamSize || info.size > kIopRamSize - info.load_addr) return false;
+        if (info.entry_point >= kIopRamSize) return false;
+        modules_.push_back(std::move(info));
+        return true;
+    }
     [[nodiscard]] const IopModuleInfo* FindModule(std::string_view name) const noexcept {
         for (const auto& m : modules_) {
             if (m.name == name) return &m;
@@ -276,6 +337,8 @@ private:
     u32 hi_ = 0;
     u32 lo_ = 0;
     u32 pc_ = 0;
+    bool branch_pending_ = false;
+    u32 branch_target_ = 0;
     u32 irq_stat_ = 0;
     u32 irq_mask_ = 0;
     IopTimers timers_{};

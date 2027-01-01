@@ -1,3 +1,37 @@
+## [0.10.1] - 2027-01-01
+
+- Hardened IOP RAM access: only KUSEG/KSEG0/KSEG1 2 MiB aliases are accepted; invalid addresses no longer wrap into RAM.
+- Unified alias-aware byte-range access and reject unaligned/out-of-range word accesses.
+- Added R3000A branch delay-slot handling for BEQ/BNE/J/JAL/JR/JALR; corrected JAL/JALR return addresses to PC+8.
+- Added IOP address and control-flow regression tests.
+- Synchronized SDK/Android version to 0.10.1 (`versionCode = 62`).
+- This is a hardening release, not completion of native ARM64 codegen, IRX relocation, PS2 services, GS/SPU2, or standalone Android game export.
+
+## [0.10.0] - 2027-01-01
+
+### Consolidated hardening
+- Synchronized CMake, CLI, Android app, JNI and Homebrew Lab version strings to `0.10.0`; Android `versionCode` is `61`.
+- Hardened IOP ELF `ET_EXEC` segment mapping with ELF version/type checks, valid alignment checks, overlap rejection, KUSEG/KSEG0/KSEG1 IOP RAM alias normalization, and duplicate module-name rejection.
+- Explicitly rejects relocatable IRX `ET_REL` inputs in the PT_LOAD mapper instead of treating them as loadable executable images.
+- Added regression coverage for KSEG0 aliases, duplicate module names, overlapping segments and `ET_REL` rejection.
+- Removed checked-in/generated local build binaries from the source archive.
+- Updated the implementation status and audit documentation to distinguish source presence, successful compilation, partial runtime behavior and features that remain unimplemented.
+
+### Validation
+- Source archive integrity: PASS.
+- GCC 14.2.0 C++20 Release build with warnings-as-errors: PASS.
+- `ps2recomp` and `ps2sdk` CLI link and version smoke checks: PASS.
+- Focused standalone IOP loader smoke tests (alias mapping, duplicate rejection, `ET_REL` rejection, overlap rejection): PASS.
+- GoogleTest suite: not run in this environment.
+- Android Gradle/NDK APK build: not run in this environment.
+- Retail-game boot/gameplay: not tested; no compatibility claim.
+
+### Explicit remaining limitations
+- IRX `ET_REL` section allocation, MIPS relocation, import/export resolution, dependency ordering and module start/stop ABI are not implemented.
+- LOADFILE RPC remains explicitly unsupported; no fabricated success result is returned.
+- Generated C++ still invokes `EeRuntime` semantic helpers; direct native ARM64 instruction lowering is not implemented.
+- Full PS2 hardware/service compatibility, complete GS Vulkan rendering, VU microprogram execution and Android audio output are not claimed.
+
 ## [0.9.34] - 2027-01-01
 
 ### Added

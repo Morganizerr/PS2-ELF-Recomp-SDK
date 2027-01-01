@@ -94,7 +94,7 @@ public:
         std::ostringstream report;
         report << "{\n"
                << "  \"game_id\": \"" << profile.game_id << "\",\n"
-               << "  \"sdk_version\": \"0.9.1\",\n"
+               << "  \"sdk_version\": \"0.10.1\",\n"
                << "  \"functions_analyzed\": " << recomp.functions_analyzed << ",\n"
                << "  \"functions_compiled\": " << recomp.function_count << ",\n"
                << "  \"translated_instructions\": " << recomp.translated_instructions << ",\n"

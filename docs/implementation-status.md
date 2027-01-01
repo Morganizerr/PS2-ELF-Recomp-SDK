@@ -1,31 +1,40 @@
-# PS2-ELF-Recomp-SDK v0.6.2 Implementation Status
+# PS2-ELF-Recomp-SDK v0.10.1 — Implementation Status
 
-This document separates source presence from verified functionality. A module is not considered complete merely because a class, interface, or test declaration exists.
+This table reports verified behavior, not merely the existence of source files.
 
-| Area | Current status | Verification in this package audit |
+| Area | Status | Boundary |
 |---|---|---|
-| ELF32 parser/analyzer | Implemented foundation | Linux Release build passed; runtime test suite not verified here |
-| ISO9660 extraction | Implemented foundation | Linux Release build passed; real-disc extraction not independently verified here |
-| R5900 decoder | Partial instruction coverage | Linux Release build passed; exhaustive ISA coverage not claimed |
-| CFG/function analysis | Implemented foundation | Linux Release build passed; semantic test suite not verified here |
-| IR/static C++ codegen | Partial | Linux Release build passed; generated game source end-to-end execution not verified |
-| EE runtime | Partial | Linux Release build passed; complete EE compatibility not claimed |
-| VU0/VU1 | Partial | Linux Release build passed; full microprogram compatibility not claimed |
-| IOP/DMA/SIF/VIF/GIF | Partial | Header/runtime foundations present; full hardware compatibility not claimed |
-| GS | Partial software implementation | Software framebuffer path only |
-| Vulkan | Probe/staging interface | No actual GS GPU renderer or swapchain presentation verified |
-| SPU2 | Partial | Audio hardware compatibility and Android output not verified |
-| Android/JNI | Integration source present | APK/NDK build not verified in this audit environment |
-| GoogleTest | Test sources present | Not executed in this audit environment |
+| ISO9660 / raw BIN extraction | Implemented foundation | Cooked ISO and supported raw BIN sector layouts; not a complete guest CDVD device |
+| ELF32 MIPS analysis | Implemented foundation | ELF metadata, regions, symbols and executable extraction; malformed/obscure ELF variants may remain unsupported |
+| R5900 decoder | Partial | Broad core/MMI decoding with explicit unsupported diagnostics; not exhaustive ISA coverage |
+| CFG / function analysis | Partial foundation | Static heuristics; indirect control flow and function boundaries are not always recoverable |
+| IR and optimizer | Partial | Safe basic passes; not a complete R5900 semantic IR |
+| Generated C++ | Partial / interpreter-backed | Calls `EeRuntime` semantic helpers; not direct self-contained ARM64 lowering |
+| EE runtime | Partial | Interpreter and selected COP/MMI/syscall behavior; not complete EE hardware compatibility |
+| IOP RAM / ELF mapper | Partial | ELF32 MIPS ET_EXEC PT_LOAD mapping, BSS zero-fill, checked KUSEG/KSEG0/KSEG1 aliases, bounds checks and subset R3000A branch delay slots; no ET_REL relocation or module initialization |
+| IOP RPC / LOADFILE | Partial / unsupported | Explicitly rejects unsupported LOADFILE instead of fabricating success |
+| DMA / SIF / VIF / GIF | Partial | Selected packet/dispatch behavior; full hardware timing and service semantics not claimed |
+| VU0 / VU1 | Partial | Selected vector/micro-step functionality; full microprogram and timing compatibility not claimed |
+| GS | Partial software renderer | Selected framebuffer, primitive and blending behavior |
+| Vulkan | Staging / probe | No complete GS Vulkan pipeline and swapchain renderer verified |
+| SPU2 | Partial | ADPCM decode and mixer foundations; full hardware compatibility and Android output not verified |
+| Android app/JNI | Integration source present | APK/NDK build and device execution not verified in this environment |
+| Project export | Scaffold generator | Produces a CMake project scaffold; does not guarantee a complete standalone game port |
+| Homebrew Lab | Validation harness | Not a general PS2 emulator and not proof of retail game compatibility |
 
-## Verified build
+## Local verification for v0.10.1
 
-Linux Release was configured and built with GCC 14.2.0, C++20, and warnings-as-errors. Both `ps2recomp` and `ps2sdk` executables linked successfully.
+- GCC 14.2.0 Release configure/build with warnings-as-errors: PASS.
+- CLI binaries `ps2recomp` and `ps2sdk`: linked and report `0.10.1`.
+- Focused IOP loader smoke checks: PASS.
+- GoogleTest suite: not run locally.
+- Android Gradle/NDK build: not run locally.
+- Retail game test: not performed.
 
-## Required next validation
+## What is required before claiming a standalone game port
 
-1. Run the full GoogleTest suite in GitHub Actions or an environment with GoogleTest installed.
-2. Build the Android `arm64-v8a` APK using the pinned Android SDK/NDK and inspect linker output.
-3. Compile generated C++ from a synthetic ELF against the runtime.
-4. Run a known homebrew ELF through analysis, recompilation, native build, and execution.
-5. Only then begin testing a real PS2 game.
+1. Complete and test R5900 instruction semantics and direct native ARM64 lowering.
+2. Implement relocatable IRX section loading, required MIPS relocations, symbol import/export resolution, module dependencies and verified start/stop ABI.
+3. Implement real guest CDVD/FILEIO, IOP services, SIF/RPC and required system modules.
+4. Complete GS/VU rendering and SPU2 output integration.
+5. Build the exported per-game Android project, then validate it against known homebrew and a legally owned game image.
