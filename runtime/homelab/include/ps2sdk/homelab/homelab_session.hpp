@@ -505,27 +505,34 @@ public:
                     }
                 }
                 if (ch5 != nullptr && sub_addr != 0u &&
-                    (sub_addr & 0x01FFFFFFu) + 32u <= EeSyscallDispatcher::kDefaultEeRamSize) {
-                    // Standard PS2 SifCmdSRegData packet written to SIF_REG_SUBADDR
-                    ee_.Write32(sub_addr + 0x00u, 24u);          // psize
-                    ee_.Write32(sub_addr + 0x04u, 0u);           // dsize
-                    ee_.Write32(sub_addr + 0x08u, 0x80000001u);  // SIF_CMD_SET_SREG
-                    ee_.Write32(sub_addr + 0x0Cu, 0u);           // opt
-                    ee_.Write32(sub_addr + 0x10u, 0u);           // sreg index 0
-                    ee_.Write32(sub_addr + 0x14u, 1u);           // sreg value 1
+                    (sub_addr & 0x01FFFFFFu) + 8u <= EeSyscallDispatcher::kDefaultEeRamSize) {
+                    // SIF_REG_SUBADDR points to the cmd_data struct whose first word is pkt_addr!
+                    const u32 pkt_addr = ee_.Read32(sub_addr);
+                    const u32 target_pkt = (pkt_addr != 0u && (pkt_addr & 3u) == 0u &&
+                                            (pkt_addr & 0x01FFFFFFu) + 32u <= EeSyscallDispatcher::kDefaultEeRamSize)
+                                               ? pkt_addr
+                                               : sub_addr;
+                    // Standard PS2 SifCmdSRegData packet written to *SUBADDR (pkt_addr)
+                    ee_.Write32(target_pkt + 0x00u, 24u);          // psize
+                    ee_.Write32(target_pkt + 0x04u, 0u);           // dsize
+                    ee_.Write32(target_pkt + 0x08u, 0x80000001u);  // SIF_CMD_SET_SREG
+                    ee_.Write32(target_pkt + 0x0Cu, 0u);           // opt
+                    ee_.Write32(target_pkt + 0x10u, 0u);           // sreg index 0
+                    ee_.Write32(target_pkt + 0x14u, 1u);           // sreg value 1
                     for (u8 r = 1; r < 32; ++r) {
                         irq_saved_gprs_[r] = ee_.GetGpr128(r);
                     }
                     irq_saved_pc_ = ee_.GetPc();
                     in_dmac_irq_ = true;
-                    last_sif0_sub_addr_ = sub_addr;
+                    last_sif0_sub_addr_ = target_pkt;
                     ++sif0_irq_dispatched_;
                     ee_.SetGprU32(4, 5u);         // a0 = channel 5 (SIF0)
                     ee_.SetGprU32(5, ch5->arg);   // a1 = handler arg
                     ee_.SetGprU32(31, 0xFFFFFFF8u);  // sentinel return PC
                     ee_.SetPc(ch5->handler);
                     Log("SIF", "Dispatching SIF0 DMAC ch=5@0x" + ToHex(ch5->handler) +
-                                   " (SUB=0x" + ToHex(sub_addr) + ", arg=0x" + ToHex(ch5->arg) + ")");
+                                   " (SUB=0x" + ToHex(sub_addr) + ", pkt=0x" + ToHex(target_pkt) +
+                                   ", arg=0x" + ToHex(ch5->arg) + ")");
                 }
             }
             const u32 pc = ee_.GetPc();
@@ -666,7 +673,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.28) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.29) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -731,7 +738,8 @@ public:
         }
         if (sif0_irq_dispatched_ > 0u || sif0_irq_returned_ > 0u) {
             oss << "SIF0 IRQ (Run/Ret):   " << sif0_irq_dispatched_ << " / " << sif0_irq_returned_
-                << " (pkt_psize=0x" << ToHex(last_sif0_post_psize_) << ")\n";
+                << " (pkt=0x" << ToHex(last_sif0_sub_addr_)
+                << ", psize=0x" << ToHex(last_sif0_post_psize_) << ")\n";
         }
         if (!syscalls_.DmacHandlers().empty()) {
             oss << "DMAC Handlers:        ";
