@@ -4,7 +4,10 @@
 #include "ps2sdk/cdvd/iso9660_extractor.hpp"
 #include "ps2sdk/elf/elf_analyzer.hpp"
 #include "ps2sdk/gs/graphics_bridge.hpp"
+#include "ps2sdk/homelab/disc_session.hpp"
 #include "ps2sdk/homelab/ee_syscalls.hpp"
+#include "ps2sdk/iop/iop_runtime.hpp"
+#include "ps2sdk/iop/irx_loader.hpp"
 #include "ps2sdk/homelab/perf_monitor.hpp"
 #include "ps2sdk/iop/iop_runtime.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
@@ -208,6 +211,8 @@ public:
             if (enable) intc_.mask |= bit;
             else intc_.mask &= ~bit;
         });
+        syscalls_.IopRpcMutable().AttachDiscSession(&disc_session_);
+        syscalls_.IopRpcMutable().AttachIopLoader(&iop_, &irx_loader_);
         syscalls_.SetExitCallback([this](i32 code) {
             Log("RUNTIME", "EE SYSCALL Exit(" + std::to_string(code) + ") halted execution cleanly");
             state_ = SessionState::Stopped;
@@ -716,7 +721,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.10.1) ===\n"
+        oss << "=== Homebrew Lab Status (v0.11.1) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"
@@ -807,7 +812,12 @@ public:
             }
             oss << "\n";
         }
-        if (syscalls_.IopRpc().BindCount() > 0u || syscalls_.IopRpc().CallCount() > 0u) {
+        if (syscalls_.IopRpc().LoadedModuleCount() > 0u || disc_session_.IsOpen()) {
+            oss << "Disc / IRX Modules:   iso_open=" << (disc_session_.IsOpen() ? "YES" : "NO")
+                << " reads=" << disc_session_.ReadCount()
+                << " irx_loaded=" << syscalls_.IopRpc().LoadedModuleCount() << "\n";
+        }
+                if (syscalls_.IopRpc().BindCount() > 0u || syscalls_.IopRpc().CallCount() > 0u) {
             oss << "IOP RPC (Bind/Call):  " << syscalls_.IopRpc().BindCount()
                 << " / " << syscalls_.IopRpc().CallCount();
             if (!syscalls_.IopRpc().LastSummary().empty()) {
@@ -955,6 +965,8 @@ private:
     u32 sif0_irq_returned_ = 0;
     u32 last_sif0_sub_addr_ = 0;
     u32 last_sif0_post_psize_ = 0;
+    DiscSession disc_session_;
+    iop::IrxLoader irx_loader_;
     u32 hotspot_raw_ = 0;
     u32 hotspot_hits_ = 0;
     GuestAddress last_branch_pc_ = 0;

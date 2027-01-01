@@ -503,6 +503,7 @@ public:
     [[nodiscard]] std::size_t SemaCount() const noexcept { return semas_.size(); }
     [[nodiscard]] const std::unordered_map<i32, EeIntcHandlerEntry>& DmacHandlers() const noexcept { return dmac_handlers_; }
     [[nodiscard]] const IopRpcHle& IopRpc() const noexcept { return iop_rpc_; }
+    [[nodiscard]] IopRpcHle& IopRpcMutable() noexcept { return iop_rpc_; }
     [[nodiscard]] bool ConsumePendingSif0InitReply() noexcept {
         const bool p = pending_sif0_init_reply_;
         pending_sif0_init_reply_ = false;

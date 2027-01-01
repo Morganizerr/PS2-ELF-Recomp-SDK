@@ -1,3 +1,16 @@
+## [0.11.1] - 2027-01-01
+### Added
+- Wired `DiscSession`, `iop::IopRuntime`, and `iop::IrxLoader` directly into `IopRpcHle` and `HomebrewSession`.
+- `LOADFILE` (`0x80000006`) now loads and relocates real IRX ELF32 modules from the open ISO/BIN disc session into 2 MiB IOP RAM; when no disc session or loader is attached (or a file/IRX is invalid), it returns an honest error/`CALL_UNSUPPORTED` rather than fabricating a module ID.
+- Added `Disc / IRX Modules:` telemetry line (`iso_open`, `reads`, `irx_loaded`) to `FormatStatusReport()`.
+
+## [0.11.0] - 2027-01-01
+### Added
+- Clean-room IOP/IRX `ET_REL` / `0xFF80` / `0xFF81` ELF32 loader (`runtime/iop/include/ps2sdk/iop/irx_loader.hpp`) with `.iopmod` (`SHT_IOPMOD`) parsing, aligned `SHF_ALLOC` placement inside 2 MiB IOP RAM, `.bss` zero-fill, and verified `R_MIPS_32`, `R_MIPS_26`, and paired `R_MIPS_HI16`/`R_MIPS_LO16` relocations.
+- Persistent ISO9660 `DiscSession` (`runtime/homelab/include/ps2sdk/homelab/disc_session.hpp`) with PS2 path normalization (`cdrom0:\...;1`) and honest closed/missing-file errors.
+- Standalone integration test suite (`tests/integration/test_v011_integration.cpp`) verifying IRX relocations, error paths, `DiscSession`, and EE syscall/RPC regressions.
+- Full reference audit & license compliance matrix (`docs/audit-v0.11.0-integration.md`, updated `docs/THIRD_PARTY_NOTICES.md`) covering `iris-master` (MIT), `PS2Recomp-main` (GPL-3.0 behavioral ref only), `pcsx2-master` (GPL-3.0 behavioral ref only), and noting `ARMSX2` URL was not attached offline.
+
 ## [0.10.1] - 2027-01-01
 
 - Hardened IOP RAM access: only KUSEG/KSEG0/KSEG1 2 MiB aliases are accepted; invalid addresses no longer wrap into RAM.

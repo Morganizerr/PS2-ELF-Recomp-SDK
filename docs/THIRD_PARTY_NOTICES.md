@@ -13,3 +13,15 @@ This project (`PS2-ELF-Recomp-SDK`) is licensed under the MIT License (see `LICE
   - **SCE library symbol categories** (`crt0`, `libkernl`, `libgraph`, `libdma`, `libsif`, `libcdvd`, `libpad`, `libspu2`, `libipu`), summarized into a compact recognizer in `compiler/analysis/include/ps2sdk/analysis/sce_symbols.hpp`.
 
 No GPL-3.0 desktop studio (`ps2xStudio/`), PS Vita runtime (`ps2_vita_runtime.cpp`), or raw symbol JSON dumps are included in `PS2-ELF-Recomp-SDK`.
+
+
+## Reference Archives Audited in v0.11.0 (2027-01-01)
+
+| Repository | License | Usage in `PS2-ELF-Recomp-SDK` |
+|---|---|---|
+| `iris` (`Allkern/Lisandro Alarcon`, commit `90dae6a`) | MIT License (`Copyright (c) 2025 Allkern/Lisandro Alarcon`) | Compatible with direct adaptation with attribution; used as reference for ISO9660/IOP/GS layout. |
+| `PS2Recomp` (commit `d21b8ac`) | GNU GPL v3.0 | **Architectural/behavioral reference only** — no GPL source files copied into this MIT repository. |
+| `PCSX2` (commit `2e19051`) | GNU GPL v3.0 (plus LGPL/MIT third-party deps) | **Hardware behavioral reference only** — no GPL source files copied into this MIT repository. |
+| `ARMSX2` (`https://github.com/ARMSX2/ARMSX2`) | External URL only (archive not supplied offline) | Not inspected offline; referenced for future Android ARM64 roadmap items. |
+
+All new code added in `v0.11.0` (`irx_loader.hpp`, `disc_session.hpp`, `test_v011_integration.cpp`) is clean-room C++20 authored under the repository's MIT License.
