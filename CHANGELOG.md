@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.26] - 2027-01-01
+### Added
+- Generic IOP->EE `SIF0` (`DMAC ch=5`) IRQ reply dispatch for `SIF_CMD_INIT_CMD` (`0x80000002`, `opt=1`): writes a standard 24-byte `SifCmdSRegData` packet (`cid=0x80000001`, `index=0`, `value=1`) to `SIF_REG_SUBADDR` (`0x80000001`) and invokes the game's own registered `DMAC ch=5` handler with full 128-bit GPR save/restore via sentinel RA `0xFFFFFFF8` (zero hardcoded game addresses).
+- Added `SIF0 IRQ (Run/Ret):` counter to `FormatStatusReport()` and the Game Preview live telemetry panel.
+
 ## [0.9.25] - 2027-01-01
 ### Added
 - Handled documented PS2 EE syscall `0x6B` (`sceSifStopDma`) returning `0` (eliminates the 2 missed syscalls seen at `PC=0x001023b4` in `v0.9.24` S9+ telemetry).

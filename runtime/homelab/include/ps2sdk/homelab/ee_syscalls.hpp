@@ -70,6 +70,7 @@ public:
         last_sif_get_reg_ = 0u;
         last_sif_dma_summary_.clear();
         last_unhandled_summary_.clear();
+        pending_sif0_init_reply_ = false;
         next_thread_id_ = 2;
         next_sema_id_ = 1;
         next_handler_id_ = 1;
@@ -354,8 +355,11 @@ public:
                             sum += " -> RESET_IOP_OK";
                             Log("SIF", "SIF_CMD_RESET_IOP completed (SMFLG=0x00070000)");
                         } else if (cid == 0x80000002u) {
-                            // Documented PS2 SIF_CMD_INIT_CMD (0x80000002): log MAINADDR for exact sreg base verification
+                            // Documented PS2 SIF_CMD_INIT_CMD (0x80000002): queue SIF0 (ch=5) SET_SREG reply
                             const u32 mainaddr = SifReg(0x80000000u);
+                            if (opt == 1u) {
+                                pending_sif0_init_reply_ = true;
+                            }
                             sum += " -> INIT_CMD(opt=0x" + ToHex(opt) + ", main=0x" + ToHex(mainaddr) + ")";
                             Log("SIF", "SIF_CMD_INIT_CMD opt=0x" + ToHex(opt) + " main=0x" + ToHex(mainaddr) +
                                            " src=0x" + ToHex(d_src));
@@ -424,6 +428,11 @@ public:
     [[nodiscard]] std::size_t ThreadCount() const noexcept { return threads_.size(); }
     [[nodiscard]] std::size_t SemaCount() const noexcept { return semas_.size(); }
     [[nodiscard]] const std::unordered_map<i32, EeIntcHandlerEntry>& DmacHandlers() const noexcept { return dmac_handlers_; }
+    [[nodiscard]] bool ConsumePendingSif0InitReply() noexcept {
+        const bool p = pending_sif0_init_reply_;
+        pending_sif0_init_reply_ = false;
+        return p;
+    }
 
 private:
     void Log(const std::string& cat, const std::string& msg) {
@@ -470,6 +479,7 @@ private:
     u32 last_sif_get_reg_ = 0;
     std::string last_sif_dma_summary_;
     std::string last_unhandled_summary_;
+    bool pending_sif0_init_reply_ = false;
     const char* last_syscall_name_ = "none";
 };
 
