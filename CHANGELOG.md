@@ -6,6 +6,10 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.30] - 2027-01-01
+### Improved
+- Lowered the `Hotspot Regs` / `Hotspot Window` / `Caller Window` reporting threshold from 20% to include multi-instruction loops (`>= 1000` hits in `>= 10000` steps) and added `Current PC Window` so larger loops (like `0x11672c` / `0x109178` at Frame 582) expose their exact disassembly and caller.
+
 ## [0.9.29] - 2027-01-01
 ### Fixed
 - **Critical `SIF0` pointer-dereference fix**: `SIF_REG_SUBADDR` (`0x002689d8`) holds a *pointer* (`pkt_addr`) rather than the inline packet buffer itself (confirmed by `SIF0 Handler Window`: `lw $a3, -30248($v1); lbu $v0, 0($a3)`). `v0.9.29` dereferences `pkt_addr = ee.Read32(sub_addr)` before writing the 24-byte `SifCmdSRegData` packet (`cid=0x80000001`, `sreg[0]=1`), allowing the game's own `0x1047a0` handler to consume the packet and set `sreg[0]=1`.

@@ -673,7 +673,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.29) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.30) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -702,7 +702,7 @@ public:
                 << " (hits=" << hotspot_hits_ << "/" << last_frame_steps_
                 << ", raw=0x" << ToHex(hotspot_raw_) << ")\n";
             if ((state_ == SessionState::Running || state_ == SessionState::Paused) && last_frame_steps_ >= 16u &&
-                hotspot_hits_ * 5u >= last_frame_steps_) {
+                (hotspot_hits_ * 5u >= last_frame_steps_ || (hotspot_hits_ >= 1000u && last_frame_steps_ >= 10000u))) {
                 oss << "Stall Hint:           Likely wait/poll loop around 0x" << ToHex(hotspot_pc_) << "\n";
                 oss << "Hotspot Regs:         "
                     << "v0=0x" << ToHex(ee_.GetGprU32(2))
@@ -727,6 +727,17 @@ public:
                         const GuestAddress addr = (ra_val - 12u) + i * 4u;
                         const u32 word = ee_.Read32(addr);
                         oss << ((addr == ra_val) ? "  > 0x" : "    0x")
+                            << ToHex(addr) << ": "
+                            << mips::R5900Decoder::Disassemble(addr, word) << "\n";
+                    }
+                }
+                const GuestAddress cur_pc = ee_.GetPc();
+                if (cur_pc >= 12u && (cur_pc & 3u) == 0u && cur_pc != hotspot_pc_) {
+                    oss << "Current PC Window (0x" << ToHex(cur_pc) << "):\n";
+                    for (u32 i = 0; i < 6u; ++i) {
+                        const GuestAddress addr = (cur_pc - 8u) + i * 4u;
+                        const u32 word = ee_.Read32(addr);
+                        oss << ((addr == cur_pc) ? "  > 0x" : "    0x")
                             << ToHex(addr) << ": "
                             << mips::R5900Decoder::Disassemble(addr, word) << "\n";
                     }
