@@ -6,6 +6,12 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.23] - 2027-01-01
+### Added
+- **`SIF_CMD_RESET_IOP` (`0x80000003`) HLE Completion**: handles `sceSifRebootIop("rom0:UDNL cdrom0:\IOPRP230.IMG")` in `SifSetDma`, re-asserting `SIF_REG_SMFLG (0x4) = 0x00070000` (`SIFINIT | CMDINIT | BOOTEND`) and preserving boot-ready bits across `SifSetReg(0x4, ...)` so `sceSifSyncIop()` completes immediately instead of polling forever at `0x109b74`.
+- **`Last Missed Syscall:`** diagnostic line added to `FormatStatusReport()` and the Preview telemetry panel to expose any unhandled EE syscalls.
+- Bumped SDK version to `0.9.23` (`versionCode = 50`).
+
 ## [0.9.22] - 2027-01-01
 ### Added
 - **`SIF_CMD_BIND_RPC` (`0x80000009`) HLE Reply**: inside `SifSetDma` (`0x77`), decodes the full documented PS2 `SifRpcBindPkt` (`rec_id`, `pkt_addr`, `rpc_id`, `client`, `sid`), populates `SifRpcClientData.server` (`client + 0x24`) with a valid handle (`0x80010000 | sid`), and signals `SifRpcClientData.hdr.sema_id` (`client + 0x08`) to unblock `sceSifBindRpc`.

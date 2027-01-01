@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-linux-gcc:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
             build/linux-release/compiler/cli/ps2recomp
 
   build-linux-clang:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
