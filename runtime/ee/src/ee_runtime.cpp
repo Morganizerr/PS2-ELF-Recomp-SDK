@@ -711,6 +711,8 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Mflo:   SetGprU64(d.rd, lo_); return true;
         case mips::Opcode::Mthi:   hi_ = GetGprU64(d.rs); return true;
         case mips::Opcode::Mtlo:   lo_ = GetGprU64(d.rs); return true;
+        case mips::Opcode::Mfsa:   SetGprU32(d.rd, GetSa()); return true;
+        case mips::Opcode::Mtsa:   ExecMtsa(d.rs); return true;
         case mips::Opcode::Mfhi1:  SetGprU64(d.rd, hi1_); return true;
         case mips::Opcode::Mflo1:  SetGprU64(d.rd, lo1_); return true;
         case mips::Opcode::Mthi1:  hi1_ = GetGprU64(d.rs); return true;
@@ -1071,6 +1073,56 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
                 if (i < 2) r.lo |= static_cast<u64>(out) << (i * 32); else r.hi |= static_cast<u64>(out) << ((i - 2) * 32);
             }
             SetGpr128(d.rd, r); return true;
+        }
+        case mips::Opcode::Pmfhl: {
+            const u64 lanes[4] = {lo_, hi_, lo1_, hi1_};
+            Reg128 out{};
+            if (d.sa == 0 || d.sa == 1) {
+                u32 words[4]{};
+                for (unsigned i = 0; i < 4; ++i)
+                    words[i] = static_cast<u32>(lanes[i] >> (d.sa == 0 ? 0u : 32u));
+                out.lo = static_cast<u64>(words[0]) | (static_cast<u64>(words[1]) << 32);
+                out.hi = static_cast<u64>(words[2]) | (static_cast<u64>(words[3]) << 32);
+            } else if (d.sa == 2) {
+                auto sat = [](u64 hi, u64 lo) -> u64 {
+                    const i64 value = static_cast<i64>((static_cast<u64>(static_cast<u32>(hi)) << 32) | static_cast<u32>(lo));
+                    if (value > 0x7FFFFFFFll) return 0x7FFFFFFFull;
+                    if (value < -0x80000000ll) return 0xFFFFFFFF80000000ull;
+                    return static_cast<u64>(static_cast<i64>(static_cast<i32>(lo)));
+                };
+                out.lo = sat(hi_, lo_);
+                out.hi = sat(hi1_, lo1_);
+            } else {
+                u16 half[8]{};
+                for (unsigned i = 0; i < 4; ++i) {
+                    const u32 low = static_cast<u32>(lanes[i]);
+                    const u32 high = static_cast<u32>(lanes[i] >> 32);
+                    if (d.sa == 3) {
+                        half[i * 2] = static_cast<u16>(low);
+                        half[i * 2 + 1] = static_cast<u16>(high);
+                    } else {
+                        auto clamp16 = [](u32 v) -> u16 {
+                            const i32 x = static_cast<i32>(v);
+                            return static_cast<u16>(x > 32767 ? 32767 : (x < -32768 ? -32768 : x));
+                        };
+                        half[i * 2] = clamp16(low);
+                        half[i * 2 + 1] = clamp16(high);
+                    }
+                }
+                for (unsigned i = 0; i < 4; ++i) {
+                    const u64 v = static_cast<u64>(half[i * 2]) | (static_cast<u64>(half[i * 2 + 1]) << 16);
+                    if (i < 2) out.lo |= v << (i * 32); else out.hi |= v << ((i - 2) * 32);
+                }
+            }
+            SetGpr128(d.rd, out); return true;
+        }
+        case mips::Opcode::Pmthl: {
+            const Reg128 value = GetGpr128(d.rs);
+            lo_ = (lo_ & 0xFFFFFFFF00000000ull) | static_cast<u32>(value.lo);
+            hi_ = (hi_ & 0xFFFFFFFF00000000ull) | static_cast<u32>(value.lo >> 32);
+            lo1_ = (lo1_ & 0xFFFFFFFF00000000ull) | static_cast<u32>(value.hi);
+            hi1_ = (hi1_ & 0xFFFFFFFF00000000ull) | static_cast<u32>(value.hi >> 32);
+            return true;
         }
         case mips::Opcode::Pmfhi: SetGpr128(d.rd, Reg128{hi_, hi1_}); return true;
         case mips::Opcode::Pmflo: SetGpr128(d.rd, Reg128{lo_, lo1_}); return true;

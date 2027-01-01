@@ -28,3 +28,21 @@ The SDK distribution is relicensed under GPL-3.0-or-later for this combined dist
 ## v0.15.1 active adaptation
 
 The SDK's native R5900 decoder now maps the additional MMI0/MMI1/MMI2/MMI3 sub-functions against the vendored PS2Recomp `instructions.h` field definitions, cross-checked with the vendored PCSX2 R5900 opcode inventory. The adaptation is implemented in `compiler/mips/src/r5900_decoder.cpp` and exposed through SDK opcode identities/disassembly. This is decoder/analyzer integration only: an opcode being recognized does not mean its semantic lowering/runtime implementation is complete. Unsupported semantic lowering must remain visible rather than silently emitting a no-op.
+
+
+## v0.16.0 active semantic adapter
+
+- **PS2Recomp + PCSX2 R5900 reference:** the SDK now decodes SPECIAL funct `0x28`/`0x29` as MFSA/MTSA. The mapping is cross-checked against `ps2recomp/ps2xRecomp/include/ps2recomp/instructions.h`, `special_translator.cpp`, and PCSX2 `R5900OpcodeImpl.cpp`.
+- **SDK compiler path:** `R5900Decoder` produces `Opcode::Mfsa` / `Opcode::Mtsa`; `StaticRecompiler::TranslateInstruction` emits calls to the SDK EE runtime; these instructions no longer fall through to the generic unsupported handler.
+- **SDK runtime path:** `EeRuntime::StepInterpreter` implements both operations. SA writes are masked to the 7-bit register width (`0x7F`), and MFSA writes the current SA value to the destination GPR.
+- **Android inclusion:** Android native CMake already builds the same `ps2sdk_mips`, `ps2sdk_recompiler`, and `ps2sdk_ee` targets from the SDK root, so these adapted semantics are part of the native library linked into the APK, rather than a detached reference-only file.
+- **Validation:** host Release build passes with GCC 14.2 and `-Werror`; a direct runtime smoke test confirms MTSA masks `0xFFFFFFFF` to `0x7F` and MFSA reads it back. Source-level Android version/export regression checks pass. Full GoogleTest and Android NDK builds were not run in this environment.
+
+This is a verified, narrow end-to-end adapter. It is not evidence that every vendored PCSX2/ARMSX2/PS2Recomp subsystem is integrated.
+
+## v0.16.1 active MMI lowering adapter
+
+- The SDK recompiler previously had interpreter semantics for the MMI multiply/divide pipeline family but omitted those opcodes from its generated-code fallback list. Static exports therefore emitted `HandleUnsupported` despite `EeRuntime::StepInterpreter` implementing the operations.
+- The generated C++ path now dispatches PMADDW, PMSUBW, PMULTW, PDIVW, PMADDH, PHMADH, PMSUBH, PHMSBH, PMULTH, PDIVBW, PMADDUW, PMULTUW and PDIVUW through `EeRuntime::StepInterpreter`.
+- A regression test checks all 13 opcodes produce the interpreter dispatch call. The runtime arithmetic itself is reused, not reimplemented in this change.
+- PMFHL modes LW/UW/SLW/LH/SH and PMTHL.LW are now adapted into the EE runtime in v0.16.2 using the vendored PS2Recomp reference behavior as a cross-check. Other MMI encodings remain subject to individual verification; this does not claim complete MMI support.

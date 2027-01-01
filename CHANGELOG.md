@@ -1,3 +1,50 @@
+## [0.16.4] - 2027-01-02
+
+### Fixed
+- Rebuilt the embedded Android native-port template from the current SDK-owned runtime/compiler source tree. Previously, the embedded EE runtime and R5900 decoder were stale compared with the active SDK sources, so exported game projects could omit later fixes.
+- Added an export-template consistency check and a host CMake smoke test that compiles and runs a synthetic generated region against the exact runtime sources shipped in the export template.
+- Replaced the generated-port template's incorrect MIT license notice with the SDK GPL-3.0 license file.
+
+### Verification boundary
+- Host core and generated-project smoke builds are tested separately.
+- Android NDK/APK build and retail-game compatibility still require GitHub Actions and device testing.
+## [0.16.3] - 2027-01-02
+
+### Added
+- Added an automated VU1 PATH1 integration regression that uploads a GIF packet into VU1 data memory, triggers XGKICK, and verifies the callback reaches GIF decoding and GS framebuffer rasterization.
+- Added a VIF1 MPG + MSCAL integration regression that uploads and executes a VU1 microprogram and verifies the resulting vector register state.
+- Synchronized active SDK, JNI, Android, CLI, recompiler, Homebrew Lab, and export metadata to 0.16.3 (Android versionCode 85).
+
+### Validation
+- Standalone C++20 integration smoke test built with `-Wall -Wextra -Wpedantic -Werror`: PASS.
+- VU1 XGKICK -> GIF -> GS framebuffer pixel check: PASS.
+- VIF1 MPG -> VU1 MSCAL -> VADD register result check: PASS.
+- Android NDK/APK build and device execution: NOT RUN.
+
+### Scope boundary
+- This is integration coverage for the tested VU1/GIF paths, not a claim of complete VU1 ISA, VIF1, GS, or Vulkan hardware compatibility.
+
+## [0.16.2] - 2027-01-02
+
+### R5900 MMI pipeline transfer integration
+- Added PMFHL modes LW/UW/SLW/LH/SH and PMTHL.LW decoding.
+- Implemented HI/LO and HI1/LO1 pipeline transfer semantics in the EE interpreter.
+- Routed static C++ output through the EE interpreter fallback for these operations.
+- Added decoder, runtime-state, and static-lowering regression coverage.
+- Synchronized Android/JNI/Kotlin/CLI/export version metadata; Android versionCode is 84.
+- Host Release core build with GCC 14.2 and `-Werror` passed. Android NDK/APK validation remains pending.
+
+## [0.16.1] - 2027-01-02
+
+### R5900 decoder and semantic integration
+- Added explicit R5900 MFSA/MTSA decode identities for SPECIAL funct 0x28/0x29.
+- Connected MFSA/MTSA lowering to the existing EE SA register runtime accessors (`GetSa`/`SetSa`).
+- Added decoder/disassembly regression coverage for both instructions.
+- Bumped SDK/app version to 0.16.1 (Android versionCode 82).
+
+### Integration boundary
+- This release does not claim full PCSX2/ARMSX2/PS2Recomp runtime integration. Upstream files remain separately licensed and are only active where an SDK adapter/build target invokes them. Remaining VU, IOP, GS, DMA and audio integration requires dedicated semantic adapters and tests.
+
 ## [0.15.9] - 2027-01-02
 
 ## [0.15.9] - 2027-01-02
@@ -712,3 +759,24 @@ All notable changes to **PS2-ELF-Recomp-SDK** are documented in this file.
 - Standalone extended MMI regression: PASS.
 - Full GoogleTest suite: NOT RUN (expected GTest target unavailable locally).
 - TLB operations, interrupt delivery/vector behavior, Android APK, and HMSTH gameplay remain unverified.
+
+## v0.16.1
+
+- Closed a static-recompiler lowering gap for the R5900 MMI multiply/divide pipeline family.
+- `PMADDW`, `PMSUBW`, `PMULTW`, `PDIVW`, `PMADDH`, `PHMADH`, `PMSUBH`, `PHMSBH`, `PMULTH`, `PDIVBW`, `PMADDUW`, `PMULTUW`, and `PDIVUW` now route through the existing EE interpreter implementation when emitted into static C++.
+- Added a regression test ensuring these decoded MMI opcodes no longer become generic unsupported traps in generated code.
+- This is a correctness-first interpreter fallback, not a claim of optimized native MMI lowering. `PMFHL` / `PMTHL` remain unimplemented and explicitly unsupported.
+
+## [0.16.2] - 2027-01-02
+
+- Added R5900 MMI `PMFHL` decode for the five documented transfer modes and `PMTHL.LW` decode.
+- Implemented PMFHL low-word, upper-word, signed-saturating-word, low-halfword, and signed-saturating-halfword result formation from both HI/LO pipelines.
+- Implemented PMTHL.LW writes to all four HI/LO pipeline words while preserving each accumulator's upper 32 bits.
+- Routed both operations through the interpreter fallback in static C++ output so generated projects retain the same runtime semantics.
+- Added decoder, interpreter-state, and static-lowering regression tests.
+
+## [0.16.2] - 2027-01-02
+
+- Added R5900 MMI PMFHL mode decoding (LW/UW/SLW/LH/SH) and PMTHL.LW decoding.
+- Implemented both operations in the EE interpreter and connected static recompilation through the interpreter fallback.
+- Added PMFHL/PMTHL regression coverage and synchronized Android/JNI/CLI/export version metadata.

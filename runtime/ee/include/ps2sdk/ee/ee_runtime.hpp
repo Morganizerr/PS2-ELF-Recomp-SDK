@@ -136,7 +136,9 @@ public:
     void SetHi1(u64 v) noexcept { hi1_ = v; }
     void SetLo1(u64 v) noexcept { lo1_ = v; }
     [[nodiscard]] u32 GetSa() const noexcept { return sa_; }
-    void SetSa(u32 v) noexcept { sa_ = v; }
+    // R5900 SA is a 7-bit control register; writes discard upper GPR bits.
+    void SetSa(u32 v) noexcept { sa_ = v & 0x7Fu; }
+    void ExecMtsa(u8 rs) noexcept { SetSa(GetGprU32(rs)); }
 
     // Multiply/Divide helpers (shared by generated code and interpreter)
     void ExecMult(u8 rs, u8 rt) noexcept;

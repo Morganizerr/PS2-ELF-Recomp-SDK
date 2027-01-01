@@ -159,3 +159,46 @@ TEST(V0157Cop0Semantics, EretUsesErrorEpcWhenErlIsSet) {
     EXPECT_EQ(runtime.GetPc(), 0xBFC00000u);
     EXPECT_EQ(runtime.GetCop0(12) & (1u << 2), 0u);
 }
+
+TEST(V0162MmiPmfhl, DecodesAndMovesAllFourLowWordPipelineLanes) {
+    ee::EeRuntime ee;
+    ee.SetGpr128(4, {0x0000000200000001ull, 0x0000000400000003ull});
+    ASSERT_TRUE(ee.StepInterpreter(0x3000, Mmi(4, 0, 0, 0x08, 0x29))); // PMTHI
+    ASSERT_TRUE(ee.StepInterpreter(0x3004, Mmi(4, 0, 0, 0x09, 0x29))); // PMTLO
+    const auto decoded = mips::R5900Decoder::Decode(0x3008, Mmi(0, 0, 7, 0, 0x30));
+    ASSERT_EQ(decoded.opcode, mips::Opcode::Pmfhl);
+    ASSERT_TRUE(decoded.is_supported);
+    ASSERT_TRUE(ee.StepInterpreter(0x3008, decoded.raw));
+    const auto result = ee.GetGpr128(7);
+    EXPECT_EQ(result.lo, 0x0000000100000001ull);
+    EXPECT_EQ(result.hi, 0x0000000300000003ull);
+}
+
+TEST(V0162MmiPmfhl, PmthlWritesLowWordsWithoutClobberingHighWords) {
+    ee::EeRuntime ee;
+    ee.SetGpr128(4, {0xAAAAAAAA00000001ull, 0xBBBBBBBB00000002ull});
+    ASSERT_TRUE(ee.StepInterpreter(0x3010, Mmi(4, 0, 0, 0x08, 0x29))); // PMTHI
+    ASSERT_TRUE(ee.StepInterpreter(0x3014, Mmi(4, 0, 0, 0x09, 0x29))); // PMTLO
+    ee.SetGpr128(5, {0x0000000300000004ull, 0x0000000500000006ull});
+    const auto decoded = mips::R5900Decoder::Decode(0x3018, Mmi(5, 0, 0, 0, 0x31));
+    ASSERT_EQ(decoded.opcode, mips::Opcode::Pmthl);
+    ASSERT_TRUE(decoded.is_supported);
+    ASSERT_TRUE(ee.StepInterpreter(0x3018, decoded.raw));
+    const auto snap = ee.SaveState(false);
+    EXPECT_EQ(snap.lo & 0xFFFFFFFFu, 4u);
+    EXPECT_EQ(snap.hi & 0xFFFFFFFFu, 3u);
+    EXPECT_EQ(snap.lo1 & 0xFFFFFFFFu, 6u);
+    EXPECT_EQ(snap.hi1 & 0xFFFFFFFFu, 5u);
+    EXPECT_EQ(snap.lo >> 32, 0xAAAAAAAAu);
+    EXPECT_EQ(snap.hi >> 32, 0xAAAAAAAAu);
+    EXPECT_EQ(snap.lo1 >> 32, 0xBBBBBBBBu);
+    EXPECT_EQ(snap.hi1 >> 32, 0xBBBBBBBBu);
+}
+
+TEST(V0162MmiPmfhl, StaticRecompilerUsesInterpreterFallback) {
+    const auto decoded = mips::R5900Decoder::Decode(0x3020, Mmi(0, 0, 7, 2, 0x30));
+    ASSERT_TRUE(decoded.is_supported);
+    const auto emitted = recompiler::StaticRecompiler::TranslateInstruction(decoded);
+    EXPECT_NE(emitted.find("StepInterpreter(0x00003020,"), std::string::npos);
+    EXPECT_EQ(emitted.find("HandleUnsupported"), std::string::npos);
+}

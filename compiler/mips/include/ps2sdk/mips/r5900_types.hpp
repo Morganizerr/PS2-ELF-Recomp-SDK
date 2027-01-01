@@ -52,6 +52,8 @@ enum class Opcode {
     Sll, Srl, Sra, Sllv, Srlv, Srav,
     Jr, Jalr, Movz, Movn, Syscall, Break, Sync,
     Mfhi, Mthi, Mflo, Mtlo,
+    // R5900 shift-amount control register transfers (PS2-specific).
+    Mfsa, Mtsa,
     Dsllv, Dsrlv, Dsrav,
     Mult, Multu, Div, Divu,
     Add, Addu, Sub, Subu,

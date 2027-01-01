@@ -1,3 +1,4 @@
+#include "ps2sdk/ee/ee_runtime.hpp"
 #include "ps2sdk/analysis/reachability.hpp"
 #include "ps2sdk/analysis/cfg.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
@@ -96,4 +97,26 @@ TEST(CfgV014Test, EntryPointInsideRegionBecomesBlockLeader) {
     const auto cfg = analysis::CfgBuilder::Build(0x00100004u, code);
     ASSERT_EQ(cfg.blocks.size(), 2u);
     EXPECT_EQ(cfg.blocks[1].start_pc, 0x00100004u);
+}
+
+
+TEST(R5900DecoderV016Test, DecodesR5900MfsaAndMtsaTransfers) {
+    // SPECIAL funct 0x28 = MFSA rd; funct 0x29 = MTSA rs.
+    const auto mfsa = mips::R5900Decoder::Decode(0x00100000u, 0x00001828u);
+    const auto mtsa = mips::R5900Decoder::Decode(0x00100004u, 0x00200029u);
+    ASSERT_TRUE(mfsa.is_supported);
+    ASSERT_TRUE(mtsa.is_supported);
+    EXPECT_EQ(mfsa.opcode, mips::Opcode::Mfsa);
+    EXPECT_EQ(mtsa.opcode, mips::Opcode::Mtsa);
+    EXPECT_EQ(mips::R5900Decoder::Disassemble(mfsa), "mfsa $v1");
+    EXPECT_EQ(mips::R5900Decoder::Disassemble(mtsa), "mtsa $at");
+}
+
+
+TEST(EeRuntimeV016Test, MtsaMasksToSevenBitShiftAmountRegister) {
+    ee::EeRuntime runtime;
+    runtime.SetGprU32(1, 0xFFFFFFFFu);
+    const auto mtsa = mips::R5900Decoder::Decode(0x00100000u, 0x00200029u);
+    ASSERT_TRUE(runtime.StepInterpreter(mtsa.pc, mtsa.raw));
+    EXPECT_EQ(runtime.GetSa(), 0x7Fu);
 }

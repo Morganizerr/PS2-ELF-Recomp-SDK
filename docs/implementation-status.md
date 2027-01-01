@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.13.0 — Implementation Status
+# PS2-ELF-Recomp-SDK v0.16.4 — Implementation Status
 
 This table reports verified behavior, not merely the existence of source files.
 
@@ -43,3 +43,12 @@ This table reports verified behavior, not merely the existence of source files.
 ## v0.13.0 CFG update
 
 Indirect JALR calls, indirect JR/ERET transfers, delay-slot markings, and unmapped control targets are now exposed in the non-destructive reachability report. Dynamic targets remain unresolved.
+
+
+## v0.16.4 export/build verification update
+
+- Embedded native-port template sources are now synchronized byte-for-byte with the current SDK-owned runtime/compiler files. The export template no longer ships stale EE and R5900 decoder copies.
+- Generated-project host smoke build and run: PASS.
+- GoogleTest suite: 89/89 PASS.
+- Android NDK/Gradle APK build remains unverified in this environment.
+- This update fixes packaging consistency; it does not change the partial hardware-compatibility boundaries in the table above.

@@ -34,6 +34,8 @@ add_executable(ps2sdk_unit_tests
     unit/test_v013_reachability.cpp
     unit/test_v014_decoder_cfg.cpp
     unit/test_v0152_mmi_semantics.cpp
+    unit/test_v0161_mmi_static_lowering.cpp
+    unit/test_v0163_vu1_path1.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

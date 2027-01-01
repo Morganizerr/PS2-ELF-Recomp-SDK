@@ -98,6 +98,10 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
             case 0x25: d.opcode = Opcode::Or; break;
             case 0x26: d.opcode = Opcode::Xor; break;
             case 0x27: d.opcode = Opcode::Nor; break;
+            // R5900-specific transfers to/from the SA shift-amount register.
+            // These are distinct from REGIMM MTSAB/MTSAH (funct 0x28/0x29).
+            case 0x28: d.opcode = Opcode::Mfsa; break;
+            case 0x29: d.opcode = Opcode::Mtsa; break;
             case 0x2A: d.opcode = Opcode::Slt; break;
             case 0x2B: d.opcode = Opcode::Sltu; break;
             case 0x2C: d.opcode = Opcode::Dadd; break;
@@ -473,6 +477,18 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
                 case 0x1E: d.opcode = Opcode::Pexcw; break;
                 default: d.is_supported = false; d.note = "Unsupported MMI3 sa=" + std::to_string(d.sa); break;
             }
+        } else if (funct == 0x30) {  // PMFHL: move selected HI/LO pipeline fields to a GPR pair
+            d.opcode = Opcode::Pmfhl;
+            if (d.sa > 4) {
+                d.is_supported = false;
+                d.note = "Unsupported PMFHL mode=" + std::to_string(d.sa);
+            }
+        } else if (funct == 0x31) {  // PMTHL.LW is the architecturally defined write form
+            d.opcode = Opcode::Pmthl;
+            if (d.sa != 0) {
+                d.is_supported = false;
+                d.note = "Unsupported PMTHL mode=" + std::to_string(d.sa);
+            }
         } else {
             d.is_supported = false;
             d.note = "Unsupported MMI funct=" + std::to_string(funct);
@@ -604,6 +620,8 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Mthi:    o << "mthi " << rs; break;
         case Opcode::Mflo:    o << "mflo " << rd; break;
         case Opcode::Mtlo:    o << "mtlo " << rs; break;
+        case Opcode::Mfsa:    o << "mfsa " << rd; break;
+        case Opcode::Mtsa:    o << "mtsa " << rs; break;
         case Opcode::Mult:    o << "mult " << rs << ", " << rt; break;
         case Opcode::Multu:   o << "multu " << rs << ", " << rt; break;
         case Opcode::Div:     o << "div " << rs << ", " << rt; break;

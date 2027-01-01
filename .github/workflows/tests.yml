@@ -26,3 +26,9 @@ jobs:
 
       - name: Run GoogleTest suite via CTest
         run: ctest --preset linux-debug --output-on-failure
+
+      - name: Verify embedded native-port export and generated-project build
+        run: python3 tests/android/export_template_smoke.py
+
+      - name: Verify Android app version metadata
+        run: python3 tests/android/version_export_regression.py
