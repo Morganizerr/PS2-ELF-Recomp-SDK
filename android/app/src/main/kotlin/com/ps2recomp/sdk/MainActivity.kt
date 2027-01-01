@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.9.27"
+    private var sdkVer: String = "0.9.28"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -279,7 +279,7 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        // gpuBadgeView moved to bottom status bar (v0.9.27)
+        // gpuBadgeView moved to bottom status bar (v0.9.28)
         root.addView(titleBar)
 
         // ── 2. Desktop Menu Strip (real PopupMenus) ──────────────────────────
@@ -1794,7 +1794,7 @@ class MainActivity : AppCompatActivity() {
         init { System.loadLibrary("ps2sdk_native") }
     }
 
-    // ── Homebrew Lab & Game Preview (v0.9.27) ─────────────────────────────────
+    // ── Homebrew Lab & Game Preview (v0.9.28) ─────────────────────────────────
     private fun mapKeyToPs2Pad(keyCode: Int): Int = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 1 shl 14       // Cross
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 1 shl 13       // Circle
@@ -1818,7 +1818,7 @@ class MainActivity : AppCompatActivity() {
         homelabLoopRunnable = null
     }
 
-    // ── Styled Midnight Navy Popup Builder & Colorizer (v0.9.27) ───────────────
+    // ── Styled Midnight Navy Popup Builder & Colorizer (v0.9.28) ───────────────
     private fun colorizeConsoleText(raw: String): CharSequence {
         val sb = SpannableStringBuilder()
         raw.lines().forEachIndexed { idx, line ->
@@ -2063,7 +2063,7 @@ class MainActivity : AppCompatActivity() {
             val pick = listOf(
                 "State:", "Current PC:", "Instructions Exec:", "Frames Executed:",
                 "Measured FPS:", "Last Frame Time:", "Process RSS RAM:",
-                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Last Missed Syscall:", "SIF0 IRQ", "DMAC Handlers:", "SIF Regs:", "Last SifSetDma:", "Hotspot PC:",
+                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Last Missed Syscall:", "SIF0 IRQ", "IOP RPC", "DMAC Handlers:", "SIF Regs:", "Last SifSetDma:", "Hotspot PC:",
                 "Stall Hint:", "Hotspot Regs:", "Recent Syscalls", "Last Error:"
             )
             val compact = lines.filter { l -> pick.any { l.startsWith(it) } }

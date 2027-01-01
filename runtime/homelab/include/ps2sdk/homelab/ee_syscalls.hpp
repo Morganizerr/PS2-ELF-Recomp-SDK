@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ps2sdk/ee/ee_runtime.hpp"
+#include "ps2sdk/homelab/iop_rpc_hle.hpp"
 #include "ps2sdk/types.hpp"
 
 #include <array>
@@ -71,6 +72,7 @@ public:
         last_sif_dma_summary_.clear();
         last_unhandled_summary_.clear();
         pending_sif0_init_reply_ = false;
+        iop_rpc_.Reset();
         next_thread_id_ = 2;
         next_sema_id_ = 1;
         next_handler_id_ = 1;
@@ -392,25 +394,30 @@ public:
                                " sid=0x" + ToHex(sid) +
                                " hdr=[0x" + ToHex(w0) + ",0x" + ToHex(w1) + "]";
 
-                        // Handle documented PS2 SIF_CMD_BIND_RPC (0x80000009)
-                        if (cid == 0x80000009u && cli != 0u && (cli & 3u) == 0u) {
-                            const u32 cli_phys = cli & 0x01FFFFFFu;
-                            if (cli_phys + 0x28u <= kDefaultEeRamSize) {
-                                // Populate SifRpcClientData.server (offset +0x24) with non-zero HLE handle
-                                const u32 srv_handle = 0x80010000u | (sid & 0xFFFFu);
-                                ee.Write32(cli + 0x24u, srv_handle);
-                                const u32 sema_id = ee.Read32(cli + 0x08u);
-                                if (auto it = semas_.find(static_cast<i32>(sema_id)); it != semas_.end()) {
+                        // Route documented PS2 SIF RPC commands via modular IopRpcHle
+                        if (cid == kSifCmdBindRpc) {
+                            const auto br = iop_rpc_.HandleBind(ee, cli, sid);
+                            if (br.handled) {
+                                if (auto it = semas_.find(static_cast<i32>(br.sema_to_signal)); it != semas_.end()) {
                                     if (it->second.count < it->second.max_count) {
                                         ++it->second.count;
                                     }
                                 }
-                                sum += " -> BIND_OK(srv=0x" + ToHex(srv_handle) + ")";
-                                Log("SIF", "Bound RPC sid=0x" + ToHex(sid) +
-                                               " client=0x" + ToHex(cli) +
-                                               " sema=" + std::to_string(sema_id));
+                                sum += br.summary;
+                                Log("SIF", iop_rpc_.LastSummary());
                             }
-                        } else if (cid == 0x80000003u) {
+                        } else if (cid == kSifCmdCallRpc) {
+                            const auto cr = iop_rpc_.HandleCall(ee, d_src);
+                            if (cr.handled) {
+                                if (auto it = semas_.find(static_cast<i32>(cr.sema_to_signal)); it != semas_.end()) {
+                                    if (it->second.count < it->second.max_count) {
+                                        ++it->second.count;
+                                    }
+                                }
+                                sum += cr.summary;
+                                Log("SIF", iop_rpc_.LastSummary());
+                            }
+                        } else if (cid == kSifCmdResetIop) {
                             // Handle documented PS2 SIF_CMD_RESET_IOP (0x80000003)
                             sif_regs_[0x4u] = 0x00070000u;  // SIFINIT | CMDINIT | BOOTEND
                             sum += " -> RESET_IOP_OK";
@@ -493,6 +500,7 @@ public:
     [[nodiscard]] std::size_t ThreadCount() const noexcept { return threads_.size(); }
     [[nodiscard]] std::size_t SemaCount() const noexcept { return semas_.size(); }
     [[nodiscard]] const std::unordered_map<i32, EeIntcHandlerEntry>& DmacHandlers() const noexcept { return dmac_handlers_; }
+    [[nodiscard]] const IopRpcHle& IopRpc() const noexcept { return iop_rpc_; }
     [[nodiscard]] bool ConsumePendingSif0InitReply() noexcept {
         const bool p = pending_sif0_init_reply_;
         pending_sif0_init_reply_ = false;
@@ -545,6 +553,7 @@ private:
     std::string last_sif_dma_summary_;
     std::string last_unhandled_summary_;
     bool pending_sif0_init_reply_ = false;
+    IopRpcHle iop_rpc_;
     const char* last_syscall_name_ = "none";
 };
 

@@ -666,7 +666,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.27) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.28) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -742,6 +742,28 @@ public:
                 oss << "ch=" << h.cause << "@0x" << ToHex(h.handler) << "(arg=0x" << ToHex(h.arg) << ")";
             }
             oss << "\n";
+        }
+        if (syscalls_.IopRpc().BindCount() > 0u || syscalls_.IopRpc().CallCount() > 0u) {
+            oss << "IOP RPC (Bind/Call):  " << syscalls_.IopRpc().BindCount()
+                << " / " << syscalls_.IopRpc().CallCount();
+            if (!syscalls_.IopRpc().LastSummary().empty()) {
+                oss << " (" << syscalls_.IopRpc().LastSummary() << ")";
+            }
+            oss << "\n";
+        }
+        if (last_sif0_post_psize_ != 0u) {
+            for (const auto& [hid, h] : syscalls_.DmacHandlers()) {
+                if (h.cause == 5u && h.handler != 0u && (h.handler & 3u) == 0u) {
+                    oss << "SIF0 Handler Window (0x" << ToHex(h.handler) << "):\n";
+                    for (u32 i = 0; i < 12u; ++i) {
+                        const GuestAddress addr = h.handler + i * 4u;
+                        const u32 word = ee_.Read32(addr);
+                        oss << "    0x" << ToHex(addr) << ": "
+                            << mips::R5900Decoder::Disassemble(addr, word) << "\n";
+                    }
+                    break;
+                }
+            }
         }
         oss << "SIF Regs:             SMFLG=0x" << ToHex(syscalls_.SifReg(0x4u))
             << " MAIN=0x" << ToHex(syscalls_.SifReg(0x80000000u))

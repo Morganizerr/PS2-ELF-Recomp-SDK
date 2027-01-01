@@ -6,6 +6,11 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.28] - 2027-01-01
+### Added
+- Added modular `IopRpcHle` (`runtime/homelab/include/ps2sdk/homelab/iop_rpc_hle.hpp`) to route both `SIF_CMD_BIND_RPC` (`0x80000009`) and `SIF_CMD_CALL_RPC` (`0x8000000A`) for standard PS2 IOP services (`LOADFILE`, `IOPHEAP`, `CDVD_INIT`/`CDVD_SCMD`/`CDVD_NCMD`/`CDVD_SEARCH`, `PADMAN`, `FILEIO`, `MCMAN`, `LIBSD`) with clean semaphore signaling and `IOP RPC (Bind/Call):` telemetry.
+- Added `SIF0 Handler Window:` (first 12 instructions of registered `DMAC ch=5` handler) when `pkt_psize` remains non-zero after returning, so the exact check inside `0x1047a0` is visible on the next capture.
+
 ## [0.9.27] - 2027-01-01
 ### Added
 - Batched documented PS2 EE kernel syscalls from PS2SDK `syscallnr.h`: `RotateThreadReadyQueue` (`0x2B`/`0x2C`), `ReferThreadStatus` (`0x30`/`0x31` — fixes the single missed syscall at `PC=0x00101fe4` in `v0.9.26`), `SleepThread` (`0x32`), `WakeupThread` (`0x33`/`0x34`), `CancelWakeupThread` (`0x35`/`0x36`), `SuspendThread` (`0x37`/`0x38`), `ResumeThread` (`0x39`/`0x3A`), `ReferSemaStatus` (`0x47`/`0x48`), `SetOsdConfigParam` (`0x4A`), `GetOsdConfigParam` (`0x4B`), `PSMode` (`0x7D`), and `MachineType` (`0x7E`).
