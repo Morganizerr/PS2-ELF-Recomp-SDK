@@ -1,3 +1,17 @@
+## [0.16.5] - 2027-01-02
+
+### Homebrew Lab / IOP diagnostics
+- Added explicit LOADFILE request/success/failure counters and last requested module path/error to Homebrew Lab telemetry.
+- Added ISO directory-entry count and last successfully read disc path to runtime status.
+- Tightened LOADFILE path payload validation: invalid control/non-ASCII bytes reject the candidate instead of being silently removed and concatenated.
+- Made PS2 `cdrom:` / `cdrom0:` device-prefix normalization case-insensitive, including mixed-case game requests.
+- Updated Game Preview telemetry selection and synchronized SDK version metadata to 0.16.5.
+
+### Validation
+- Host CMake core build (tests disabled) passed with warnings-as-errors.
+- HomebrewSession header syntax check passed with warnings-as-errors.
+- Android APK build and device runtime validation have not been performed in this environment.
+
 ## [0.16.4] - 2027-01-02
 
 ### Fixed

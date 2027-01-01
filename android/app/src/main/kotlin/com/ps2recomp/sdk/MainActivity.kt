@@ -48,7 +48,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.16.4).
+ * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.16.5).
  * Neutral matte-charcoal desktop chrome inspired by Visual Studio / Windows 11 Dark.
  * Zero colored UI accents on chrome; color is reserved exclusively for syntax highlighting
  * inside code panes. Includes real dropdown PopupMenus, one-tap Copy buttons,
@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectSlug: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.16.4"
+    private var sdkVer: String = "0.16.5"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -2219,7 +2219,7 @@ Unsupported instructions reported: $unsupported. Do not replace these with NOPs.
             val pick = listOf(
                 "State:", "Current PC:", "Instructions Exec:", "Frames Executed:",
                 "Measured FPS:", "Last Frame Time:", "Process RSS RAM:",
-                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Last Missed Syscall:", "Disc / IRX Modules:", "SIF0 IRQ", "IOP RPC", "DMAC Handlers:", "SIF Regs:", "Last SifSetDma:", "Hotspot PC:",
+                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Last Missed Syscall:", "Disc / IRX Modules:", "Last Disc Read:", "LOADFILE (Req/OK/Fail):", "LOADFILE Path:", "LOADFILE Error:", "SIF0 IRQ", "IOP RPC", "DMAC Handlers:", "SIF Regs:", "Last SifSetDma:", "Hotspot PC:",
                 "Stall Hint:", "Hotspot Regs:", "Hotspot Args:", "Recent Syscalls", "Last Error:"
             )
             val compact = lines.filter { l -> pick.any { l.startsWith(it) } }

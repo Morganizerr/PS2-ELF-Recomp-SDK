@@ -184,6 +184,7 @@ void TestIrxLoaderAndRelocations() {
 void TestDiscSessionNormalization() {
     assert(ps2sdk::homelab::DiscSession::NormalizePs2Path("cdrom0:\\SLUS_202.51;1") == "SLUS_202.51");
     assert(ps2sdk::homelab::DiscSession::NormalizePs2Path("CDROM:/MODULES/SIO2MAN.IRX;1") == "MODULES/SIO2MAN.IRX");
+    assert(ps2sdk::homelab::DiscSession::NormalizePs2Path("CdRoM0:\\IOP\\SIO2MAN.IRX;1") == "IOP/SIO2MAN.IRX");
     ps2sdk::homelab::DiscSession ds;
     assert(!ds.IsOpen());
     assert(!ds.HasFile("SLUS_202.51"));
@@ -262,6 +263,20 @@ void TestWiredIopRpcAndIrxLoader() {
     // 4. Attempting to load from closed disc must fail honestly
     assert(!rpc.LoadModuleFromDisc("cdrom0:\\MODULES\\TEST.IRX;1", &mod_id, nullptr, &err));
     assert(!err.empty());
+
+    // A real LOADFILE request with a path is counted and reports the disc-read failure.
+    const char missing_path[] = "cdrom0:\\MODULES\\MISSING.IRX;1";
+    for (std::size_t i = 0; i < sizeof(missing_path); ++i) {
+        ee.Write8(pkt + 0x40u + static_cast<u32>(i), static_cast<u8>(missing_path[i]));
+    }
+    ee.Write32(pkt + 0x20u, 0u);
+    ee.Write32(pkt + 0x24u, static_cast<u32>(sizeof(missing_path)));
+    const auto missing = rpc.HandleCall(ee, pkt);
+    assert(!missing.supported);
+    assert(rpc.LoadFileRequestCount() == 1u);
+    assert(rpc.LoadFileFailureCount() == 1u);
+    assert(rpc.LastLoadFilePath() == missing_path);
+    assert(!rpc.LastLoadFileError().empty());
 
     // 5. LOADFILE fno=0xFF init/sync handshake succeeds without fabricating a module ID
     const u32 sema_addr = cli + 0x08u;

@@ -1,0 +1,29 @@
+[1mdiff --git a/runtime/homelab/include/ps2sdk/homelab/disc_session.hpp b/runtime/homelab/include/ps2sdk/homelab/disc_session.hpp[m
+[1mindex 00e0728..c4ac8d6 100644[m
+[1m--- a/runtime/homelab/include/ps2sdk/homelab/disc_session.hpp[m
+[1m+++ b/runtime/homelab/include/ps2sdk/homelab/disc_session.hpp[m
+[36m@@ -20,13 +20,18 @@[m [mpublic:[m
+ [m
+     [[nodiscard]] static std::string NormalizePs2Path(std::string_view raw) {[m
+         std::string s(raw);[m
+[31m-        // Strip common PS2 device prefixes[m
+[31m-        for (const std::string_view prefix : {"cdrom0:", "cdrom:", "CDROM0:", "CDROM:"}) {[m
+[31m-            if (s.size() >= prefix.size() &&[m
+[31m-                std::string_view(s).substr(0, prefix.size()) == prefix) {[m
+[31m-                s.erase(0, prefix.size());[m
+[31m-                break;[m
+[32m+[m[32m        // Strip common PS2 device prefixes case-insensitively. Games use[m
+[32m+[m[32m        // cdrom:, cdrom0:, and mixed-case spellings in IRX/loadfile requests.[m
+[32m+[m[32m        const auto starts_with_ci = [&](std::string_view prefix) {[m
+[32m+[m[32m            if (s.size() < prefix.size()) return false;[m
+[32m+[m[32m            for (std::size_t i = 0; i < prefix.size(); ++i) {[m
+[32m+[m[32m                if (std::tolower(static_cast<unsigned char>(s[i])) !=[m
+[32m+[m[32m                    std::tolower(static_cast<unsigned char>(prefix[i]))) return false;[m
+             }[m
+[32m+[m[32m            return true;[m
+[32m+[m[32m        };[m
+[32m+[m[32m        for (const std::string_view prefix : {"cdrom0:", "cdrom:"}) {[m
+[32m+[m[32m            if (starts_with_ci(prefix)) { s.erase(0, prefix.size()); break; }[m
+         }[m
+         // Normalize backslashes to forward slashes and strip leading slashes[m
+         for (char& ch : s) {[m

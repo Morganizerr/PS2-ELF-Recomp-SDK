@@ -20,13 +20,18 @@ public:
 
     [[nodiscard]] static std::string NormalizePs2Path(std::string_view raw) {
         std::string s(raw);
-        // Strip common PS2 device prefixes
-        for (const std::string_view prefix : {"cdrom0:", "cdrom:", "CDROM0:", "CDROM:"}) {
-            if (s.size() >= prefix.size() &&
-                std::string_view(s).substr(0, prefix.size()) == prefix) {
-                s.erase(0, prefix.size());
-                break;
+        // Strip common PS2 device prefixes case-insensitively. Games use
+        // cdrom:, cdrom0:, and mixed-case spellings in IRX/loadfile requests.
+        const auto starts_with_ci = [&](std::string_view prefix) {
+            if (s.size() < prefix.size()) return false;
+            for (std::size_t i = 0; i < prefix.size(); ++i) {
+                if (std::tolower(static_cast<unsigned char>(s[i])) !=
+                    std::tolower(static_cast<unsigned char>(prefix[i]))) return false;
             }
+            return true;
+        };
+        for (const std::string_view prefix : {"cdrom0:", "cdrom:"}) {
+            if (starts_with_ci(prefix)) { s.erase(0, prefix.size()); break; }
         }
         // Normalize backslashes to forward slashes and strip leading slashes
         for (char& ch : s) {

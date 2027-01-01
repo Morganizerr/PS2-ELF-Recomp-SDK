@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.16.4 — Implementation Status
+# PS2-ELF-Recomp-SDK v0.16.5 — Implementation Status
 
 This table reports verified behavior, not merely the existence of source files.
 
@@ -45,10 +45,19 @@ This table reports verified behavior, not merely the existence of source files.
 Indirect JALR calls, indirect JR/ERET transfers, delay-slot markings, and unmapped control targets are now exposed in the non-destructive reachability report. Dynamic targets remain unresolved.
 
 
-## v0.16.4 export/build verification update
+## v0.16.5 export/build verification update
 
 - Embedded native-port template sources are now synchronized byte-for-byte with the current SDK-owned runtime/compiler files. The export template no longer ships stale EE and R5900 decoder copies.
 - Generated-project host smoke build and run: PASS.
 - GoogleTest suite: 89/89 PASS.
 - Android NDK/Gradle APK build remains unverified in this environment.
 - This update fixes packaging consistency; it does not change the partial hardware-compatibility boundaries in the table above.
+
+
+## v0.16.5 Homebrew Lab diagnostics update
+
+- Homebrew Lab now reports ISO9660 entry count, last successful disc-file read, and LOADFILE request/success/failure counters.
+- The last LOADFILE path and exact loader error are exposed when available, so a handshake-only run is distinguishable from a real IRX load attempt.
+- Mixed-case `cdrom:` and `cdrom0:` path prefixes are normalized consistently. Invalid path payload bytes are rejected rather than silently concatenated.
+- The embedded native-port template was synchronized against the current SDK runtime source; `export_template_smoke.py` now passes.
+- This update improves observability and export consistency. It does not claim full IOP module execution, complete game boot, or successful Android APK/device validation.

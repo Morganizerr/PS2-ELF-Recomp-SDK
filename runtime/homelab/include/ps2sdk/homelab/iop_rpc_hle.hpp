@@ -85,6 +85,11 @@ public:
         call_count_ = 0;
         unsupported_call_count_ = 0;
         loaded_module_count_ = 0;
+        loadfile_request_count_ = 0;
+        loadfile_success_count_ = 0;
+        loadfile_failure_count_ = 0;
+        last_loadfile_path_.clear();
+        last_loadfile_error_.clear();
         last_sid_ = 0;
         last_fno_ = 0;
         last_summary_.clear();
@@ -206,6 +211,9 @@ public:
                 res.summary = " -> CALL_UNSUPPORTED(LOADFILE; no disc/IOP attached)";
                 return res;
             }
+            ++loadfile_request_count_;
+            last_loadfile_path_.clear();
+            last_loadfile_error_.clear();
             std::string mod_path;
             auto scan_path = [&](u32 addr, u32 avail) {
                 const u32 max_scan = std::min<u32>(avail, 128u);
@@ -214,7 +222,10 @@ public:
                 for (u32 i = 0; i < max_scan; ++i) {
                     const char ch = static_cast<char>(ee.Read8(addr + i));
                     if (ch == '\0') break;
-                    if (ch >= 0x20 && ch <= 0x7E) mod_path.push_back(ch);
+                    // A module path is an ASCII string. Reject the whole candidate on
+                    // control/non-ASCII bytes instead of silently joining fragments.
+                    if (ch < 0x20 || ch > 0x7E) { mod_path.clear(); return; }
+                    mod_path.push_back(ch);
                 }
             };
             if (ext_send_buf != 0u && ext_send_size > 0u) {
@@ -223,7 +234,10 @@ public:
             if (mod_path.empty() && send_size > 0u) {
                 scan_path(d_src + 0x40u, send_size);
             }
+            last_loadfile_path_ = mod_path;
             if (mod_path.empty()) {
+                ++loadfile_failure_count_;
+                last_loadfile_error_ = "empty or invalid module path payload";
                 ++unsupported_call_count_;
                 last_sid_ = sid;
                 last_fno_ = fno;
@@ -235,6 +249,8 @@ public:
             u32 mod_id = 0u;
             std::string load_err;
             if (!LoadModuleFromDisc(mod_path, &mod_id, nullptr, &load_err)) {
+                ++loadfile_failure_count_;
+                last_loadfile_error_ = load_err;
                 ++unsupported_call_count_;
                 if (valid_recv && rsize >= 4u) {
                     ee.Write32(recv + 0x00u, 0xFFFFFFFFu);  // honest error status
@@ -257,8 +273,10 @@ public:
             res.handled = true;
             res.supported = true;
             ++call_count_;
+            ++loadfile_success_count_;
             last_sid_ = sid;
             last_fno_ = fno;
+            last_summary_ = "LOADFILE OK " + mod_path + " id=" + std::to_string(mod_id);
             res.summary = " -> LOAD_OK(id=" + std::to_string(mod_id) + ")";
             return res;
         }
@@ -306,6 +324,11 @@ public:
     [[nodiscard]] u64 CallCount() const noexcept { return call_count_; }
     [[nodiscard]] u64 UnsupportedCallCount() const noexcept { return unsupported_call_count_; }
     [[nodiscard]] u64 LoadedModuleCount() const noexcept { return loaded_module_count_; }
+    [[nodiscard]] u64 LoadFileRequestCount() const noexcept { return loadfile_request_count_; }
+    [[nodiscard]] u64 LoadFileSuccessCount() const noexcept { return loadfile_success_count_; }
+    [[nodiscard]] u64 LoadFileFailureCount() const noexcept { return loadfile_failure_count_; }
+    [[nodiscard]] const std::string& LastLoadFilePath() const noexcept { return last_loadfile_path_; }
+    [[nodiscard]] const std::string& LastLoadFileError() const noexcept { return last_loadfile_error_; }
     [[nodiscard]] u32 LastSid() const noexcept { return last_sid_; }
     [[nodiscard]] u32 LastFno() const noexcept { return last_fno_; }
     [[nodiscard]] const std::string& LastSummary() const noexcept { return last_summary_; }
@@ -330,6 +353,11 @@ private:
     u64 call_count_ = 0;
     u64 unsupported_call_count_ = 0;
     u64 loaded_module_count_ = 0;
+    u64 loadfile_request_count_ = 0;
+    u64 loadfile_success_count_ = 0;
+    u64 loadfile_failure_count_ = 0;
+    std::string last_loadfile_path_;
+    std::string last_loadfile_error_;
     u32 last_sid_ = 0;
     u32 last_fno_ = 0;
     std::string last_summary_;

@@ -744,7 +744,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.16.4) ===\n"
+        oss << "=== Homebrew Lab Status (v0.16.5) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"
@@ -854,8 +854,21 @@ public:
         }
         if (syscalls_.IopRpc().LoadedModuleCount() > 0u || disc_session_.IsOpen()) {
             oss << "Disc / IRX Modules:   iso_open=" << (disc_session_.IsOpen() ? "YES" : "NO")
+                << " entries=" << disc_session_.EntryCount()
                 << " reads=" << disc_session_.ReadCount()
                 << " irx_loaded=" << syscalls_.IopRpc().LoadedModuleCount() << "\n";
+            if (!disc_session_.LastReadPath().empty()) {
+                oss << "Last Disc Read:       " << disc_session_.LastReadPath() << "\n";
+            }
+        }
+        oss << "LOADFILE (Req/OK/Fail): " << syscalls_.IopRpc().LoadFileRequestCount()
+            << " / " << syscalls_.IopRpc().LoadFileSuccessCount()
+            << " / " << syscalls_.IopRpc().LoadFileFailureCount() << "\n";
+        if (!syscalls_.IopRpc().LastLoadFilePath().empty()) {
+            oss << "LOADFILE Path:        " << syscalls_.IopRpc().LastLoadFilePath() << "\n";
+        }
+        if (!syscalls_.IopRpc().LastLoadFileError().empty()) {
+            oss << "LOADFILE Error:       " << syscalls_.IopRpc().LastLoadFileError() << "\n";
         }
                 if (syscalls_.IopRpc().BindCount() > 0u || syscalls_.IopRpc().CallCount() > 0u) {
             oss << "IOP RPC (Bind/Call):  " << syscalls_.IopRpc().BindCount()
