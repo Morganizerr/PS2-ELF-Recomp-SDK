@@ -1,3 +1,9 @@
+## [0.11.4] - 2027-01-01
+### Added
+- Added `Hotspot Args:` safe 24-byte ASCII peek for `a0`/`a1` and `a2` register display in `Hotspot Regs` to diagnose string/memory comparison loops (such as `0x116724` called from `0x109478`).
+- Expanded `Current PC Window` from 6 to 16 instructions for clearer enclosing loop inspection.
+- Added `"Hotspot Args:"` to `MainActivity.kt` compact HUD filter.
+
 ## [0.11.3] - 2027-01-01
 ### Fixed
 - `IopRpcHle::HandleCall` now handles `LOADFILE (0x80000006)` `fno=0xFF` as an init/sync/status handshake (does not scan for a module path, writes `0`, signals `cli+0x08` semaphore, and does not fabricate a module ID).

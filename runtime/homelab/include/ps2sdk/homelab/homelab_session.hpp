@@ -744,7 +744,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.11.3) ===\n"
+        oss << "=== Homebrew Lab Status (v0.11.4) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"
@@ -777,13 +777,30 @@ public:
             if ((state_ == SessionState::Running || state_ == SessionState::Paused) && last_frame_steps_ >= 16u &&
                 (hotspot_hits_ * 5u >= last_frame_steps_ || (hotspot_hits_ >= 1000u && last_frame_steps_ >= 10000u))) {
                 oss << "Stall Hint:           Likely wait/poll loop around 0x" << ToHex(hotspot_pc_) << "\n";
+                const u32 r_a0 = ee_.GetGprU32(4);
+                const u32 r_a1 = ee_.GetGprU32(5);
                 oss << "Hotspot Regs:         "
                     << "v0=0x" << ToHex(ee_.GetGprU32(2))
                     << " v1=0x" << ToHex(ee_.GetGprU32(3))
-                    << " a0=0x" << ToHex(ee_.GetGprU32(4))
-                    << " a1=0x" << ToHex(ee_.GetGprU32(5))
+                    << " a0=0x" << ToHex(r_a0)
+                    << " a1=0x" << ToHex(r_a1)
+                    << " a2=0x" << ToHex(ee_.GetGprU32(6))
                     << " s0=0x" << ToHex(ee_.GetGprU32(16))
                     << " ra=0x" << ToHex(ee_.GetGprU32(31)) << "\n";
+                auto peek_str = [&](u32 addr) -> std::string {
+                    const u32 phys = addr & 0x01FFFFFFu;
+                    if (addr == 0u || phys + 24u > 32u * 1024u * 1024u) return "(n/a)";
+                    std::string s;
+                    s.reserve(24);
+                    for (u32 i = 0; i < 24u; ++i) {
+                        const u8 b = ee_.Read8(addr + i);
+                        s.push_back((b >= 0x20u && b <= 0x7Eu) ? static_cast<char>(b) : '.');
+                    }
+                    return s;
+                };
+                oss << "Hotspot Args:         "
+                    << "a0=\"" << peek_str(r_a0) << "\" "
+                    << "a1=\"" << peek_str(r_a1) << "\"\n";
                 oss << "Hotspot Window:\n";
                 const GuestAddress start_pc = (hotspot_pc_ >= 12u) ? (hotspot_pc_ - 12u) : 0u;
                 for (u32 i = 0; i < 8u; ++i) {
@@ -805,10 +822,10 @@ public:
                     }
                 }
                 const GuestAddress cur_pc = ee_.GetPc();
-                if (cur_pc >= 12u && (cur_pc & 3u) == 0u && cur_pc != hotspot_pc_) {
+                if (cur_pc >= 28u && (cur_pc & 3u) == 0u && cur_pc != hotspot_pc_) {
                     oss << "Current PC Window (0x" << ToHex(cur_pc) << "):\n";
-                    for (u32 i = 0; i < 6u; ++i) {
-                        const GuestAddress addr = (cur_pc - 8u) + i * 4u;
+                    for (u32 i = 0; i < 16u; ++i) {
+                        const GuestAddress addr = (cur_pc - 24u) + i * 4u;
                         const u32 word = ee_.Read32(addr);
                         oss << ((addr == cur_pc) ? "  > 0x" : "    0x")
                             << ToHex(addr) << ": "
