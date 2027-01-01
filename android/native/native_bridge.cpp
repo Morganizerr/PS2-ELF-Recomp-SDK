@@ -276,7 +276,7 @@ std::string FormatUnsupported(
     }
     const std::size_t likely_data_total = likely_float_total + likely_ascii_total + likely_mask_total;
 
-    oss << "=== Unsupported R5900 Instruction Report (v0.11.1) ===\n"
+    oss << "=== Unsupported R5900 Instruction Report (v0.11.2) ===\n"
         << "Translated:            " << recomp.translated_instructions << "\n"
         << "Unsupported:           " << recomp.unsupported_instructions << "\n"
         << "  Confirmed code:      " << recomp.confirmed_unsupported << "\n"
@@ -425,8 +425,8 @@ ps2sdk::u32 RgbaToArgb(ps2sdk::u32 rgba) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeGetSdkVersion(JNIEnv* env, jobject /* thiz */) {
-    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.11.1 (ARM64 + R5900 + PS2 runtime)");
-    return env->NewStringUTF("0.11.1 (arm64-v8a)");
+    ps2sdk::Logger::Instance().Info("android-jni", "JNI bridge ready v0.11.2 (ARM64 + R5900 + PS2 runtime)");
+    return env->NewStringUTF("0.11.2 (arm64-v8a)");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -742,6 +742,10 @@ Java_com_ps2recomp_sdk_MainActivity_nativeInspectTab(JNIEnv* env, jobject /* thi
     return env->NewStringUTF(ps2sdk::vulkan::ProbeVulkanCapabilities().c_str());
 }
 
+namespace {
+ps2sdk::homelab::HomebrewSession g_homelab;
+}  // namespace
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeExtractBootElf(JNIEnv* env, jobject /* thiz */, jstring jiso, jstring jout) {
     const std::string iso_path = FromJString(env, jiso);
@@ -761,16 +765,16 @@ Java_com_ps2recomp_sdk_MainActivity_nativeExtractBootElf(JNIEnv* env, jobject /*
     }
     out.write(reinterpret_cast<const char*>(elf_bytes.Value().data()),
               static_cast<std::streamsize>(elf_bytes.Value().size()));
+    // Keep the ISO9660 disc session open in Homebrew Lab so LOADFILE/CDVD can read real files.
+    g_homelab.OpenDiscSession(iso_path);
     const std::string combined = out_path + "|" + cnf.Value().boot2_path;
     return env->NewStringUTF(combined.c_str());
 }
 
 // =========================================================================
-// Homebrew Lab & Game Preview JNI Bridge (v0.11.1)
+// Homebrew Lab & Game Preview JNI Bridge (v0.11.2)
 // =========================================================================
-namespace {
-ps2sdk::homelab::HomebrewSession g_homelab;
-}  // namespace
+// g_homelab defined above nativeExtractBootElf for DiscSession auto-mount
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadElf(JNIEnv* env, jobject /* thiz */, jstring jpath) {
@@ -781,6 +785,15 @@ Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewLoadElf(JNIEnv* env, jobject /
     const bool ok = g_homelab.LoadElfOrDiscFromFile(path);
     return env->NewStringUTF(ok ? g_homelab.FormatStatusReport().c_str()
                                 : ("LOAD FAILED: " + g_homelab.LastError()).c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ps2recomp_sdk_MainActivity_nativeHomebrewOpenDisc(JNIEnv* env, jobject /* thiz */, jstring jpath) {
+    if (!jpath) return JNI_FALSE;
+    const char* raw = env->GetStringUTFChars(jpath, nullptr);
+    const std::string path = raw ? raw : "";
+    if (raw) env->ReleaseStringUTFChars(jpath, raw);
+    return g_homelab.OpenDiscSession(path) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL

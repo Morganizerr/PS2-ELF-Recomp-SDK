@@ -374,9 +374,32 @@ public:
         if (!LoadElfBuffer(boot.Value(), path + "!/" + cnf.Value().boot2_path)) return false;
         mounted_disc_path_ = path;
         mounted_boot_path_ = cnf.Value().boot2_path;
-        Log("DISC", "Resolved SYSTEM.CNF BOOT2 and loaded " + mounted_boot_path_ +
-                     " (boot ELF only; guest CDVD/FILEIO streaming is not yet implemented)");
+        std::string disc_err;
+        if (disc_session_.Open(path, &disc_err)) {
+            Log("DISC", "Opened persistent ISO9660 session (" +
+                            std::to_string(disc_session_.EntryCount()) +
+                            " entries) for " + mounted_boot_path_);
+        } else {
+            Log("DISC", "Warning: BOOT2 loaded but DiscSession failed to open: " + disc_err);
+        }
         return true;
+    }
+
+    bool OpenDiscSession(const std::string& iso_path) {
+        std::string disc_err;
+        if (!disc_session_.Open(iso_path, &disc_err)) {
+            Log("DISC", "OpenDiscSession failed: " + disc_err);
+            return false;
+        }
+        mounted_disc_path_ = iso_path;
+        Log("DISC", "Opened DiscSession (" + std::to_string(disc_session_.EntryCount()) +
+                        " entries): " + iso_path);
+        return true;
+    }
+
+    void CloseDiscSession() {
+        disc_session_.Close();
+        mounted_disc_path_.clear();
     }
 
     bool LoadElfBuffer(std::span<const u8> buf, const std::string& label = "memory.elf") {
@@ -721,7 +744,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.11.1) ===\n"
+        oss << "=== Homebrew Lab Status (v0.11.2) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"

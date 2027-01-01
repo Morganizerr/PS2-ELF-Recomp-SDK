@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private external fun nativeGetLastFramebufferArgb(): IntArray?
     private external fun nativeExtractBootElf(isoPath: String, outPath: String): String
     private external fun nativeHomebrewLoadElf(path: String): String
+    private external fun nativeHomebrewOpenDisc(path: String): Boolean
     private external fun nativeHomebrewLoadDemoElf(): String
     private external fun nativeHomebrewCanRun(): Boolean
     private external fun nativeHomebrewStart(): Boolean
@@ -121,7 +122,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.11.1"
+    private var sdkVer: String = "0.11.2"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -2063,7 +2064,7 @@ class MainActivity : AppCompatActivity() {
             val pick = listOf(
                 "State:", "Current PC:", "Instructions Exec:", "Frames Executed:",
                 "Measured FPS:", "Last Frame Time:", "Process RSS RAM:",
-                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Last Missed Syscall:", "SIF0 IRQ", "IOP RPC", "DMAC Handlers:", "SIF Regs:", "Last SifSetDma:", "Hotspot PC:",
+                "GS Draw Calls:", "MMIO Writes", "EE Syscalls", "Last Missed Syscall:", "Disc / IRX Modules:", "SIF0 IRQ", "IOP RPC", "DMAC Handlers:", "SIF Regs:", "Last SifSetDma:", "Hotspot PC:",
                 "Stall Hint:", "Hotspot Regs:", "Recent Syscalls", "Last Error:"
             )
             val compact = lines.filter { l -> pick.any { l.startsWith(it) } }

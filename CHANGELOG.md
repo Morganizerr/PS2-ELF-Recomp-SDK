@@ -1,3 +1,8 @@
+## [0.11.2] - 2027-01-01
+### Added
+- Connected the full ISO/BIN disc session chain from Android UI/JNI (`MainActivity.kt` -> `nativeExtractBootElf` & `nativeHomebrewOpenDisc`) down to `HomebrewSession::OpenDiscSession(...)` and `LoadElfOrDiscFromFile(...)`.
+- Added `"Disc / IRX Modules:"` filter to the Game Preview live telemetry panel.
+
 ## [0.11.1] - 2027-01-01
 ### Added
 - Wired `DiscSession`, `iop::IopRuntime`, and `iop::IrxLoader` directly into `IopRpcHle` and `HomebrewSession`.
