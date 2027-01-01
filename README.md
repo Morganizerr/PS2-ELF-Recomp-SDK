@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.9.33
+# PS2-ELF-Recomp-SDK v0.9.34
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -53,7 +53,7 @@ The current `StaticRecompiler` emits C++20 functions that call `EeRuntime` seman
 
 The `dependencies` command inventories disc files and candidate ELF/IRX modules. It does not yet resolve runtime module imports/exports or prove load order. LOADFILE RPC is explicitly unsupported until a real IOP module loader exists; this avoids returning a fake success for modules that were never loaded.
 
-See `docs/audit-v0.9.33.md` for this update's scope and verification boundaries.
+See `docs/audit-v0.9.34.md` for this update's scope and verification boundaries.
 
 ## Verification Summary (v0.6.4)
 

@@ -1,3 +1,15 @@
+## [0.9.34] - 2027-01-01
+
+### Added
+- Added a bounds-checked IOP ELF32 little-endian MIPS `PT_LOAD` mapper. It validates the ELF header, program-header table, segment file/memory sizes, IOP RAM bounds, and entry-point coverage before mutating IOP RAM.
+- Added explicit `HomebrewSession::LoadIopModuleFromDisc()` for extracting and mapping a selected IRX/IOP ELF from an already selected ISO/BIN.
+- Added unit coverage for valid segment mapping, BSS zero-fill, invalid IOP RAM ranges, and non-MIPS ELF rejection.
+
+### Important limitations
+- The new IOP loader maps `PT_LOAD` segments only. It does not implement IRX relocation processing, module start/stop execution, IOP thread scheduling, or the exact LOADFILE RPC ABI.
+- LOADFILE RPC remains explicitly unsupported; it is not silently acknowledged as successful.
+- This milestone does not claim complete ISO guest mounting, native ARM64 recompilation, Vulkan rendering, or standalone game export.
+
 ## [0.9.33] - 2027-01-01
 
 ### Correctness and dependency tooling

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +20,7 @@ struct IopModuleInfo {
     u32 load_addr = 0;
     u32 size = 0;
     bool active = false;
+    u32 entry_point = 0;
 };
 
 struct IopTimers {
@@ -84,6 +87,102 @@ public:
     void Write32(u32 addr, u32 val) noexcept {
         const std::size_t off = addr & 0x001FFFFFu;
         if (off + 4 <= ram_.size()) std::memcpy(ram_.data() + off, &val, 4);
+    }
+
+    // Copy a byte range into IOP RAM without wrapping across the 2 MiB boundary.
+    bool WriteBytes(u32 addr, std::span<const u8> bytes) noexcept {
+        if (addr > kIopRamSize || bytes.size() > kIopRamSize - addr) return false;
+        if (!bytes.empty()) std::memcpy(ram_.data() + addr, bytes.data(), bytes.size());
+        return true;
+    }
+
+    bool ReadBytes(u32 addr, std::span<u8> out) const noexcept {
+        if (addr > kIopRamSize || out.size() > kIopRamSize - addr) return false;
+        if (!out.empty()) std::memcpy(out.data(), ram_.data() + addr, out.size());
+        return true;
+    }
+
+    // Load a little-endian ELF32/MIPS executable image into the IOP address space.
+    // This maps PT_LOAD segments and zero-fills BSS; it does not execute IRX init
+    // routines or apply unsupported relocations. Callers must not report the
+    // module as running until relocation/entry execution is implemented.
+    bool LoadElfModule(std::string name, std::span<const u8> image,
+                       IopModuleInfo* loaded = nullptr, std::string* error = nullptr) {
+        const auto fail = [&](const char* message) {
+            if (error != nullptr) *error = message;
+            return false;
+        };
+        if (image.size() < 52u) return fail("IOP ELF is shorter than ELF32 header");
+        if (image[0] != 0x7Fu || image[1] != 'E' || image[2] != 'L' || image[3] != 'F')
+            return fail("Invalid ELF magic");
+        if (image[4] != 1u || image[5] != 1u || image[6] != 1u)
+            return fail("IOP loader requires ELF32 little-endian version 1");
+
+        const auto rd16 = [&](std::size_t off) -> u16 {
+            return static_cast<u16>(image[off]) |
+                   static_cast<u16>(static_cast<u16>(image[off + 1u]) << 8u);
+        };
+        const auto rd32 = [&](std::size_t off) -> u32 {
+            return static_cast<u32>(image[off]) |
+                   (static_cast<u32>(image[off + 1u]) << 8u) |
+                   (static_cast<u32>(image[off + 2u]) << 16u) |
+                   (static_cast<u32>(image[off + 3u]) << 24u);
+        };
+
+        constexpr u16 kElfMachineMips = 8u;
+        constexpr u32 kPtLoad = 1u;
+        if (rd16(18u) != kElfMachineMips) return fail("ELF machine is not MIPS");
+        const u32 entry = rd32(24u);
+        const u32 phoff = rd32(28u);
+        const u16 ehsize = rd16(40u);
+        const u16 phentsize = rd16(42u);
+        const u16 phnum = rd16(44u);
+        if (ehsize < 52u || phentsize < 32u || phnum == 0u)
+            return fail("Invalid ELF program-header metadata");
+        const u64 table_end = static_cast<u64>(phoff) + static_cast<u64>(phentsize) * phnum;
+        if (table_end > image.size()) return fail("ELF program-header table exceeds image");
+
+        struct Segment { u32 addr; u32 memsz; u32 offset; u32 filesz; };
+        std::vector<Segment> segments;
+        segments.reserve(phnum);
+        u32 total = 0;
+        bool entry_in_segment = false;
+        for (u16 i = 0; i < phnum; ++i) {
+            const std::size_t ph = static_cast<std::size_t>(phoff) +
+                                   static_cast<std::size_t>(i) * phentsize;
+            if (rd32(ph) != kPtLoad) continue;
+            const u32 offset = rd32(ph + 4u);
+            const u32 vaddr = rd32(ph + 8u);
+            const u32 filesz = rd32(ph + 16u);
+            const u32 memsz = rd32(ph + 20u);
+            if (filesz > memsz) return fail("PT_LOAD filesz exceeds memsz");
+            if (static_cast<u64>(offset) + filesz > image.size())
+                return fail("PT_LOAD file range exceeds ELF image");
+            if (static_cast<u64>(vaddr) + memsz > kIopRamSize)
+                return fail("PT_LOAD segment is outside 2 MiB IOP RAM");
+            if (memsz == 0u) continue;
+            if (memsz > kIopRamSize - total) return fail("Total PT_LOAD memory exceeds 2 MiB IOP RAM");
+            segments.push_back(Segment{vaddr, memsz, offset, filesz});
+            total += memsz;
+            if (entry >= vaddr && static_cast<u64>(entry) < static_cast<u64>(vaddr) + memsz)
+                entry_in_segment = true;
+        }
+        if (segments.empty()) return fail("ELF contains no non-empty PT_LOAD segments");
+        if (!entry_in_segment) return fail("ELF entry point is not inside a loaded segment");
+
+        // Validate all segments before mutating RAM, then map and clear BSS.
+        for (const auto& seg : segments) {
+            if (seg.filesz != 0u)
+                std::memcpy(ram_.data() + seg.addr, image.data() + seg.offset, seg.filesz);
+            if (seg.memsz > seg.filesz)
+                std::fill(ram_.begin() + static_cast<std::ptrdiff_t>(seg.addr + seg.filesz),
+                          ram_.begin() + static_cast<std::ptrdiff_t>(seg.addr + seg.memsz), u8{0});
+        }
+        IopModuleInfo info{std::move(name), segments.front().addr, total, false, entry};
+        modules_.push_back(info);
+        if (loaded != nullptr) *loaded = info;
+        if (error != nullptr) error->clear();
+        return true;
     }
 
     // R3000A-compatible subset interpreter step. Returns false on unsupported opcode.

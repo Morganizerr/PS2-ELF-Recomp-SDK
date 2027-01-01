@@ -716,7 +716,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.33) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.34) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"
@@ -848,6 +848,32 @@ public:
             oss << "Last Error:           " << last_error_ << "\n";
         }
         return oss.str();
+    }
+
+    // Explicit developer operation for validating an IRX/IOP ELF extracted from
+    // the currently selected disc. This maps PT_LOAD segments into IOP RAM only;
+    // module relocation and IRX start/stop execution are intentionally not implied.
+    bool LoadIopModuleFromDisc(const std::string& entry_path) {
+        if (mounted_disc_path_.empty()) {
+            SetError("IOP", "No ISO/BIN image is selected; load a disc before loading an IOP module");
+            return false;
+        }
+        cdvd::Iso9660Extractor disc;
+        const auto image = disc.ExtractFile(mounted_disc_path_, entry_path);
+        if (!image.Ok()) {
+            SetError("IOP", "Cannot extract IOP module " + entry_path + ": " + image.GetError().message);
+            return false;
+        }
+        iop::IopModuleInfo info;
+        std::string error;
+        if (!iop_.LoadElfModule(entry_path, image.Value(), &info, &error)) {
+            SetError("IOP", "Cannot map IOP ELF " + entry_path + ": " + error);
+            return false;
+        }
+        Log("IOP", "Mapped IOP ELF " + entry_path + " at 0x" + ToHex(info.load_addr) +
+                    " (" + std::to_string(info.size) + " bytes, entry=0x" + ToHex(info.entry_point) +
+                    "; relocation and IRX init are not executed)");
+        return true;
     }
 
     [[nodiscard]] const char* StateName() const noexcept {
