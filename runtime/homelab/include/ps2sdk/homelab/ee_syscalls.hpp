@@ -351,6 +351,12 @@ public:
                             sif_regs_[0x4u] = 0x00070000u;  // SIFINIT | CMDINIT | BOOTEND
                             sum += " -> RESET_IOP_OK";
                             Log("SIF", "SIF_CMD_RESET_IOP completed (SMFLG=0x00070000)");
+                        } else if (cid == 0x80000002u) {
+                            // Documented PS2 SIF_CMD_INIT_CMD (0x80000002): log MAINADDR for exact sreg base verification
+                            const u32 mainaddr = SifReg(0x80000000u);
+                            sum += " -> INIT_CMD(opt=0x" + ToHex(opt) + ", main=0x" + ToHex(mainaddr) + ")";
+                            Log("SIF", "SIF_CMD_INIT_CMD opt=0x" + ToHex(opt) + " main=0x" + ToHex(mainaddr) +
+                                           " src=0x" + ToHex(d_src));
                         }
                     }
                     last_sif_dma_summary_ = std::move(sum);
@@ -373,6 +379,8 @@ public:
                 return finish("SifGetReg", (it != sif_regs_.end()) ? it->second : 0u);
             }
 
+            case 0x7C:  // Deci2Call (debug monitor stub: -1 when no DECI2 host debugger attached)
+                return finish("Deci2Call", static_cast<u32>(-1));
             case 0x7F:  // GetMemorySize
                 return finish("GetMemorySize", kDefaultEeRamSize);
             case 0x82:  // InitTLB

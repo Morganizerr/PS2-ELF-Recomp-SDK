@@ -6,6 +6,12 @@
 - **Tests**: added `tests/homebrew/test_v092_ps2recomp_integration.cpp` covering EE syscalls, 4 MB swizzled VRAM round-trips across all pixel formats, and SCE symbol classification.
 - Bumped version to `0.9.2` (`versionCode = 29`).
 
+## [0.9.24] - 2027-01-01
+### Added
+- Handled documented PS2 EE syscall `0x7C` (`Deci2Call`) returning `-1` when no DECI2 host debugger is attached (eliminates the 3 missed syscalls seen at `PC=0x00102514` in `v0.9.23` S9+ telemetry).
+- Added `SIF Regs:` (`SMFLG`, `MAIN`, `SUB`, `MSCOM`) diagnostic line to `FormatStatusReport()` and the Game Preview live telemetry panel.
+- Added `INIT_CMD(opt=..., main=...)` logging for `SIF_CMD_INIT_CMD` (`0x80000002`) inside `SifSetDma` to capture the exact `SIF_REG_MAINADDR` pointer without hardcoding game-specific addresses.
+
 ## [0.9.23] - 2027-01-01
 ### Added
 - **`SIF_CMD_RESET_IOP` (`0x80000003`) HLE Completion**: handles `sceSifRebootIop("rom0:UDNL cdrom0:\IOPRP230.IMG")` in `SifSetDma`, re-asserting `SIF_REG_SMFLG (0x4) = 0x00070000` (`SIFINIT | CMDINIT | BOOTEND`) and preserving boot-ready bits across `SifSetReg(0x4, ...)` so `sceSifSyncIop()` completes immediately instead of polling forever at `0x109b74`.

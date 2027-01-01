@@ -611,7 +611,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.23) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.24) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Can Run:              " << (CanRun() ? "YES" : "NO") << "\n"
@@ -674,6 +674,10 @@ public:
         if (!syscalls_.LastUnhandledSummary().empty()) {
             oss << "Last Missed Syscall:  " << syscalls_.LastUnhandledSummary() << "\n";
         }
+        oss << "SIF Regs:             SMFLG=0x" << ToHex(syscalls_.SifReg(0x4u))
+            << " MAIN=0x" << ToHex(syscalls_.SifReg(0x80000000u))
+            << " SUB=0x" << ToHex(syscalls_.SifReg(0x80000001u))
+            << " MSCOM=0x" << ToHex(syscalls_.SifReg(0x80000002u)) << "\n";
         if (!syscalls_.LastSifDmaSummary().empty()) {
             oss << "Last SifSetDma:       " << syscalls_.LastSifDmaSummary() << "\n";
         }
