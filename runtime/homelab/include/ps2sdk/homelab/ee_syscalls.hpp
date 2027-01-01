@@ -414,6 +414,8 @@ public:
                                         ++it->second.count;
                                     }
                                 }
+                            }
+                            if (!cr.summary.empty()) {
                                 sum += cr.summary;
                                 Log("SIF", iop_rpc_.LastSummary());
                             }

@@ -716,7 +716,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.9.32) ===\n"
+        oss << "=== Homebrew Lab Status (v0.9.33) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"

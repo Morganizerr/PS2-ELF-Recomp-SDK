@@ -51,6 +51,7 @@ inline const char* LookupSifSidName(u32 sid) noexcept {
 
 struct IopRpcCallResult {
     bool handled = false;
+    bool supported = false;
     u32 sema_to_signal = 0;
     std::string summary;
 };
@@ -67,10 +68,10 @@ public:
 
     void Reset() {
         server_to_sid_.clear();
-        next_module_id_ = 1;
         iop_heap_cursor_ = kIopHeapBase;
         bind_count_ = 0;
         call_count_ = 0;
+        unsupported_call_count_ = 0;
         last_sid_ = 0;
         last_fno_ = 0;
         last_summary_.clear();
@@ -114,14 +115,41 @@ public:
             sid = it->second;
         }
         const bool valid_recv = (recv != 0u && (recv & 3u) == 0u && (recv & 0x01FFFFFFu) + 4u <= kDefaultEeRamSize);
+
+        // LOADFILE requires a real IOP module loader, IOP address space, module
+        // image relocation and the service's exact RPC ABI. Returning a made-up
+        // module ID / zero status here falsely reports success and lets the guest
+        // continue with an unloaded module. Reject it explicitly until that path
+        // exists; the caller will retain the request in telemetry rather than
+        // receiving fabricated output.
+        if (sid == kSidLoadFile) {
+            ++unsupported_call_count_;
+            last_sid_ = sid;
+            last_fno_ = fno;
+            last_summary_ = std::string("UNSUPPORTED CALL LOADFILE fno=0x") + ToHex(fno) +
+                            " (IOP module loader not implemented)";
+            res.summary = " -> CALL_UNSUPPORTED(LOADFILE; no fabricated module result)";
+            return res;
+        }
+
+        // Unknown / unimplemented services must not be acknowledged with a
+        // fabricated zero result. Only the explicitly listed HLE stubs below
+        // are acknowledged; they remain compatibility stubs, not full services.
+        const bool known_stub = sid == kSidIopHeap || sid == kSidCdInit ||
+                                sid == kSidCdScmd || sid == kSidPadMan ||
+                                sid == kSidPadManAlt;
+        if (!known_stub || !valid_recv || rsize < 4u) {
+            ++unsupported_call_count_;
+            last_sid_ = sid;
+            last_fno_ = fno;
+            last_summary_ = std::string("UNSUPPORTED CALL ") + LookupSifSidName(sid) +
+                            " fno=0x" + ToHex(fno);
+            res.summary = std::string(" -> CALL_UNSUPPORTED(") + LookupSifSidName(sid) + ")";
+            return res;
+        }
+
         if (valid_recv && rsize >= 4u) {
-            if (sid == kSidLoadFile) {
-                const u32 mod_id = next_module_id_++;
-                ee.Write32(recv + 0x00u, mod_id);
-                if (rsize >= 8u && (recv & 0x01FFFFFFu) + 8u <= kDefaultEeRamSize) {
-                    ee.Write32(recv + 0x04u, 0u);  // result = 0 (OK)
-                }
-            } else if (sid == kSidIopHeap) {
+            if (sid == kSidIopHeap) {
                 const u32 ptr = iop_heap_cursor_;
                 iop_heap_cursor_ = (iop_heap_cursor_ + 0x10000u) & ~0xFFFu;
                 ee.Write32(recv + 0x00u, ptr);
@@ -130,8 +158,6 @@ public:
                 ee.Write32(recv + 0x00u, 1u);
             } else if (sid == kSidPadMan || sid == kSidPadManAlt) {
                 ee.Write32(recv + 0x00u, 1u);
-            } else {
-                ee.Write32(recv + 0x00u, 0u);
             }
         }
 
@@ -139,6 +165,7 @@ public:
             res.sema_to_signal = ee.Read32(cli + 0x08u);
         }
         res.handled = true;
+        res.supported = true;
         ++call_count_;
         last_sid_ = sid;
         last_fno_ = fno;
@@ -152,6 +179,7 @@ public:
 
     [[nodiscard]] u64 BindCount() const noexcept { return bind_count_; }
     [[nodiscard]] u64 CallCount() const noexcept { return call_count_; }
+    [[nodiscard]] u64 UnsupportedCallCount() const noexcept { return unsupported_call_count_; }
     [[nodiscard]] u32 LastSid() const noexcept { return last_sid_; }
     [[nodiscard]] u32 LastFno() const noexcept { return last_fno_; }
     [[nodiscard]] const std::string& LastSummary() const noexcept { return last_summary_; }
@@ -168,10 +196,10 @@ private:
     }
 
     std::unordered_map<u32, u32> server_to_sid_;
-    u32 next_module_id_ = 1;
     u32 iop_heap_cursor_ = kIopHeapBase;
     u64 bind_count_ = 0;
     u64 call_count_ = 0;
+    u64 unsupported_call_count_ = 0;
     u32 last_sid_ = 0;
     u32 last_fno_ = 0;
     std::string last_summary_;

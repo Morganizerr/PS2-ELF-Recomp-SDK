@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectCpp: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.9.32"
+    private var sdkVer: String = "0.9.33"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────

@@ -16,6 +16,7 @@
 #include "ps2sdk/vulkan/vk_backend.hpp"
 
 #include <chrono>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -28,7 +29,7 @@
 
 namespace {
 
-constexpr std::string_view kSdkVersion = "0.9.1";
+constexpr std::string_view kSdkVersion = "0.9.33";
 
 void PrintGlobalHelp() {
     std::cout
@@ -37,6 +38,7 @@ void PrintGlobalHelp() {
         << "Commands (Implemented):\n"
         << "  init       Create a starter per-game profile (game.toml or JSON)\n"
         << "  extract    List ISO9660 entries from a PS2 disc image\n"
+        << "  dependencies  Inventory BOOT2, IRX modules and disc resources\n"
         << "  inspect    Inspect a binary file (detect ELF32/ISO9660) and print summary\n"
         << "  analyze      Run full PS2 ELF32 analysis (sections, segments, symbols, branches)\n"
         << "  disassemble  Disassemble MIPS R5900 executable regions from a PS2 ELF32\n"
@@ -265,6 +267,92 @@ int CmdRecompile(const std::vector<std::string>& args) {
             std::to_string(recomp.Value().translated_instructions) + " translated, " +
             std::to_string(recomp.Value().unsupported_instructions) + " unsupported -> " + out_path);
     return 0;
+}
+
+
+int CmdDependencies(const std::vector<std::string>& args) {
+    if (args.empty() || args[0] == "-h" || args[0] == "--help") {
+        std::cout << "Usage: ps2recomp dependencies <iso|bin-path> [--json] [--out <file>]\n";
+        return args.empty() ? 1 : 0;
+    }
+    const std::filesystem::path image_path(args[0]);
+    bool json = false;
+    std::string out_path;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--json") json = true;
+        else if (args[i] == "--out" && i + 1 < args.size()) out_path = args[++i];
+        else {
+            ps2sdk::Logger::Instance().Error("cli", "Unknown dependencies option: " + args[i]);
+            return 1;
+        }
+    }
+
+    ps2sdk::cdvd::Iso9660Extractor disc;
+    const auto entries = disc.ListEntries(image_path);
+    if (!entries.Ok()) {
+        ps2sdk::Logger::Instance().Error("cli", entries.GetError().message);
+        return 1;
+    }
+    const auto boot = disc.ReadSystemCnf(image_path);
+    const std::string boot_path = boot.Ok() ? boot.Value().boot2_path : std::string{};
+    std::size_t irx_count = 0;
+    std::size_t elf_count = 0;
+    std::size_t resource_count = 0;
+    std::ostringstream report;
+
+    if (json) {
+        report << "{\n  \"sdk_version\": \"" << kSdkVersion << "\",\n"
+               << "  \"image\": \"" << ps2sdk::Logger::EscapeJson(image_path.string()) << "\",\n"
+               << "  \"boot2\": \"" << ps2sdk::Logger::EscapeJson(boot_path) << "\",\n"
+               << "  \"entries\": [\n";
+    } else {
+        report << "PS2 Disc Dependency Inventory\nImage: " << image_path.string()
+               << "\nBOOT2: " << (boot_path.empty() ? "NOT FOUND" : boot_path)
+               << "\nEntries:\n";
+    }
+
+    for (std::size_t i = 0; i < entries.Value().size(); ++i) {
+        const auto& entry = entries.Value()[i];
+        std::string lower = entry.path;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        std::string normalized_boot = boot_path;
+        for (char& c : normalized_boot) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool is_irx = lower.size() >= 4 && lower.substr(lower.size() - 4) == ".irx";
+        const bool is_elf = (lower.size() >= 4 && lower.substr(lower.size() - 4) == ".elf") ||
+                            (!normalized_boot.empty() && lower == normalized_boot);
+        const bool is_system_cnf = lower == "system.cnf";
+        if (is_irx) ++irx_count;
+        if (is_elf) ++elf_count;
+        if (!entry.is_directory && !is_irx && !is_elf && !is_system_cnf) ++resource_count;
+        if (json) {
+            report << "    {\"path\":\"" << ps2sdk::Logger::EscapeJson(entry.path)
+                   << "\",\"directory\":" << (entry.is_directory ? "true" : "false")
+                   << ",\"size_bytes\":" << entry.size_bytes
+                   << ",\"kind\":\"" << (is_irx ? "irx" : (is_elf ? "elf" : (is_system_cnf ? "system_cnf" : (entry.is_directory ? "directory" : "resource")))) << "\"}"
+                   << (i + 1 < entries.Value().size() ? "," : "") << "\n";
+        } else {
+            report << "  " << (is_irx ? "[IRX] " : (is_elf ? "[ELF] " : (is_system_cnf ? "[CNF] " : (entry.is_directory ? "[DIR] " : "[RES] "))))
+                   << entry.path << " (" << entry.size_bytes << " bytes)\n";
+        }
+    }
+    if (json) {
+        report << "  ],\n  \"summary\": {\"entry_count\":" << entries.Value().size()
+               << ",\"irx_count\":" << irx_count << ",\"elf_count\":" << elf_count
+               << ",\"resource_count\":" << resource_count << "}\n}\n";
+    } else {
+        report << "\nSummary: " << entries.Value().size() << " entries, " << irx_count
+               << " IRX, " << elf_count << " ELF, " << resource_count << " other files\n"
+               << "Note: inventory only; this does not prove runtime dependencies or loadability.\n";
+    }
+
+    if (!out_path.empty()) {
+        std::ofstream out(out_path);
+        if (!out) return 1;
+        out << report.str();
+    } else {
+        std::cout << report.str();
+    }
+    return boot_path.empty() ? 2 : 0;
 }
 
 int CmdAnalyzeLike(std::string_view cmd, const std::vector<std::string>& args) {
@@ -496,6 +584,7 @@ int main(int argc, char** argv) {
 
     if (command == "init")      return CmdInit(remaining);
     if (command == "extract")   return CmdExtract(remaining);
+    if (command == "dependencies") return CmdDependencies(remaining);
     if (command == "inspect")   return CmdAnalyzeLike("inspect", remaining);
     if (command == "analyze")   return CmdAnalyzeLike("analyze", remaining);
     if (command == "validate")  return CmdAnalyzeLike("validate", remaining);

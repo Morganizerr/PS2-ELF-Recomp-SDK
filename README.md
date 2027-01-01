@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.9.1
+# PS2-ELF-Recomp-SDK v0.9.33
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -39,12 +39,21 @@ ELF32 / ISO9660 -> ElfAnalyzer -> R5900Decoder -> FunctionAnalyzer (CFG + Xrefs)
 ps2recomp --version
 ps2recomp init --id SLUS_000.00 --region NTSC-U --title "Homebrew"
 ps2recomp inspect <file.elf|disc.iso|disc.bin>
+ps2recomp dependencies <disc.iso|disc.bin> --json --out dependencies.json
 ps2recomp analyze <file.elf>
 ps2recomp disassemble <file.elf> --limit 64
 ps2recomp recompile <file.elf|disc.iso|disc.bin> --out generated_game.cpp
 ps2recomp project --id SLUS_000.00 --title "Homebrew" --out my_game_project
 ps2recomp benchmark
 ```
+
+## Recompilation boundary and current limitations
+
+The current `StaticRecompiler` emits C++20 functions that call `EeRuntime` semantic helpers. The Android NDK can compile this C++ into ARM64 machine code, but the generated output still depends on the EE runtime helper layer; it is not yet a fully self-contained direct R5900-to-ARM64 translator. Homebrew Lab instruction telemetry measures its own runtime path and does not prove generated C++ was built or executed.
+
+The `dependencies` command inventories disc files and candidate ELF/IRX modules. It does not yet resolve runtime module imports/exports or prove load order. LOADFILE RPC is explicitly unsupported until a real IOP module loader exists; this avoids returning a fake success for modules that were never loaded.
+
+See `docs/audit-v0.9.33.md` for this update's scope and verification boundaries.
 
 ## Verification Summary (v0.6.4)
 

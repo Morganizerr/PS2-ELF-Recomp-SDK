@@ -1,3 +1,20 @@
+## [0.9.33] - 2027-01-01
+
+### Correctness and dependency tooling
+- Added `ps2recomp dependencies <iso|bin>` to inventory disc entries, identify candidate ELF/IRX files, report BOOT2 and export text or JSON manifests. The report explicitly distinguishes inventory from proven runtime dependency resolution.
+- Removed the fabricated LOADFILE response that previously returned a synthetic module ID and success code without loading an IRX. LOADFILE and unknown/unimplemented RPC services are now explicitly reported as unsupported and are not acknowledged with fake output.
+- SIF telemetry now records unsupported RPC calls without signalling a completion semaphore for a request that was not serviced.
+- Documented the current code-generation boundary: generated C++ uses `EeRuntime` semantic helpers and is not yet a self-contained direct R5900-to-ARM64 translator.
+- Bumped SDK version to 0.9.33 and Android `versionCode` to 59.
+
+### Validation
+- Host CMake build with CLI and warnings-as-errors: PASS.
+- Dependency inventory JSON smoke test on a synthetic ISO: PASS.
+- LOADFILE rejection smoke test (no fabricated output, unsupported counter increments): PASS.
+- Homebrew Lab / EE syscall header syntax check with warnings-as-errors: PASS.
+- Android NDK/Gradle build and device test: not run here.
+- Retail-game recompilation and standalone APK execution: not verified.
+
 ## [0.9.32] - 2027-01-01
 
 ### ISO/BIN launch-path integration
