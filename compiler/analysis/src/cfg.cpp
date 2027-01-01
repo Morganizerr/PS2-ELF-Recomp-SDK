@@ -87,7 +87,11 @@ ControlFlowGraph CfgBuilder::Build(
         } else if (i > 0 && instructions[i - 1].is_branch && instructions[i - 1].has_delay_slot) {
             const auto& br = instructions[i - 1];
             if (br.target != 0) AddUnique(current.successors, br.target);
-            if (!br.is_unconditional_jump && !br.is_call && i + 1 < instructions.size()) {
+            // A call transfers to its callee, but execution may resume at PC+8
+            // after the delay slot. Keep that continuation edge in the CFG.
+            // Indirect calls have no statically known callee target, but still
+            // have the same return continuation.
+            if ((!br.is_unconditional_jump || br.is_call) && i + 1 < instructions.size()) {
                 AddUnique(current.successors, instructions[i + 1].pc);
             }
             current.end_pc = insn.pc + 4;

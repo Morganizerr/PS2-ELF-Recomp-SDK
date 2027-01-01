@@ -83,7 +83,7 @@ public:
                     ++res.prologue_seeds;
                 }
             } else if (op == 0x03u) {  // JAL
-                const GuestAddress target = (pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
+                const GuestAddress target = ((pc + 4u) & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
                 if (res.insn_map.find(target) != res.insn_map.end() && seen_jal.insert(target).second) {
                     push_seed(target);
                     ++res.jal_seeds;
@@ -120,13 +120,13 @@ public:
 
             if (op == 0x02u) {  // J
                 mark_delay_slot(pc + 4u);
-                const GuestAddress target = (pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
+                const GuestAddress target = ((pc + 4u) & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
                 push_control_target(target);
                 continue;
             }
             if (op == 0x03u) {  // JAL
                 mark_delay_slot(pc + 4u);
-                const GuestAddress target = (pc & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
+                const GuestAddress target = ((pc + 4u) & 0xF0000000u) | ((raw & 0x03FFFFFFu) << 2);
                 push_control_target(target);
                 push_seed(pc + 8u);
                 continue;
@@ -144,7 +144,7 @@ public:
                 continue;
             }
             // ERET transfers to EPC; the dynamic target cannot be resolved statically.
-            if (op == 0x10u && funct == 0x18u) {
+            if (raw == 0x42000018u) {
                 ++res.unresolved_indirect_jumps;
                 continue;
             }
@@ -153,7 +153,7 @@ public:
                 op == 0x14u || op == 0x15u || op == 0x16u || op == 0x17u) {
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = static_cast<GuestAddress>(
-                    static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) << 2));
+                    static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) * 4));
                 push_control_target(target);
                 // Unconditional branch idiom: beq $zero, $zero, target
                 if (!(op == 0x04u && rs == 0u && rt == 0u)) {
@@ -166,7 +166,7 @@ public:
                                 rt == 0x10u || rt == 0x11u || rt == 0x12u || rt == 0x13u)) {
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = static_cast<GuestAddress>(
-                    static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) << 2));
+                    static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) * 4));
                 push_control_target(target);
                 push_seed(pc + 8u);
                 continue;
@@ -175,7 +175,7 @@ public:
             if ((op == 0x11u || op == 0x12u) && rs == 0x08u) {
                 mark_delay_slot(pc + 4u);
                 const GuestAddress target = static_cast<GuestAddress>(
-                    static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) << 2));
+                    static_cast<i64>(pc + 4u) + (static_cast<i64>(imm_sext) * 4));
                 push_control_target(target);
                 push_seed(pc + 8u);
                 continue;

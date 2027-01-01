@@ -25,6 +25,7 @@ add_executable(ps2sdk_unit_tests
     unit/test_v068_vnop.cpp
     unit/test_iop_elf_loader.cpp
     unit/test_v013_reachability.cpp
+    unit/test_v014_decoder_cfg.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

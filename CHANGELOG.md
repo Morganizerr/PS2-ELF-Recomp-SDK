@@ -1,3 +1,47 @@
+## [0.14.2] - 2027-01-02
+
+### Fixed
+- Fixed Android native-port ZIP export failing during generated C++ region extraction. The namespace terminator regex now escapes the closing brace for Java/Kotlin regex syntax.
+- Added a regression check covering region discovery, namespace terminator matching, and extraction of the final region body.
+- Synchronized SDK, Android app, JNI, CLI, generated metadata, and CMake version to 0.14.2; Android versionCode advanced to 72.
+
+### Verification boundaries
+- Kotlin/JVM export-regex regression: PASS.
+- Host C++ Release build: pending verification in this environment.
+- Android APK build and end-to-end SAF ZIP export on device: NOT VERIFIED.
+- Retail-game boot/gameplay: NOT VERIFIED.
+
+## [0.14.1] - 2027-01-02
+
+### Fixed
+- Corrected CFG call edges: direct and indirect calls now retain the caller's return-continuation edge at `PC + 8` after the delay slot, while preserving the known direct callee edge where available.
+- Avoids incorrectly modelling call blocks as terminal transfers, improving function-level CFG and downstream control-flow inspection.
+
+### Added
+- Regression coverage for a direct JAL call block, its delay slot, the callee edge, and the caller continuation edge.
+
+### Verification boundaries
+- Linux C++20 Release build with warnings-as-errors: PASS (tests disabled because GoogleTest was unavailable in this environment).
+- GoogleTest regression suite: source added, NOT RUN locally.
+- Android APK/NDK and retail-game boot/gameplay: NOT VERIFIED.
+
+## [0.14.0] - 2027-01-02
+
+### Fixed
+- Corrected pseudo-direct J/JAL target region selection to use the architectural `PC + 4` high region, including 256 MiB boundary crossings.
+- Replaced signed left-shift branch displacement arithmetic with defined signed multiplication to avoid undefined behavior for negative branch offsets.
+- Tightened ERET recognition in CFG reachability to the exact architectural encoding (`0x42000018`) rather than matching any COP0 word with function field `0x18`.
+- Synchronized SDK, Android app, JNI, CLI, generated project metadata, and CMake version to 0.14.0; Android versionCode advanced to 70.
+
+### Added
+- Regression tests for negative branch displacement, J/JAL region-boundary target calculation, and exact ERET recognition.
+
+### Verification boundaries
+- Linux C++20 Release build with warnings-as-errors: PASS.
+- GoogleTest suite: NOT RUN locally (GoogleTest unavailable; FetchContent configuration did not complete).
+- Android APK/NDK build and retail-game gameplay: NOT VERIFIED.
+- This release does not claim complete R5900/VU instruction coverage or direct self-contained ARM64 code generation.
+
 ## [0.13.0] - 2027-01-02
 
 ### Added

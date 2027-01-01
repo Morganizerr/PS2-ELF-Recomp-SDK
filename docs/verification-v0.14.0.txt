@@ -1,0 +1,17 @@
+PS2-ELF-Recomp-SDK v0.14.0 verification
+Date: 2027-01-02
+
+PASS:
+- CMake host configure (GCC 14.2.0, C++20)
+- Linux Release build with -Wall -Wextra -Wpedantic -Werror
+- ps2recomp and ps2sdk executables linked
+- ps2recomp --version reports 0.14.0
+- ZIP integrity checked after packaging
+
+NOT RUN / NOT VERIFIED:
+- GoogleTest suite (GoogleTest unavailable locally; FetchContent configuration did not complete)
+- Android Gradle/NDK APK build
+- Device runtime test
+- Retail PS2 game boot or gameplay
+- Complete R5900/MMI/COP0/COP1/COP2/VU instruction coverage
+- Fully self-contained direct R5900-to-ARM64 code generation

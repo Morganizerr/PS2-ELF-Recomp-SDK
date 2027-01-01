@@ -15,7 +15,7 @@ std::string Hex32(u32 v) {
 
 GuestAddress BranchTarget(GuestAddress pc, i16 imm) noexcept {
     return static_cast<GuestAddress>(
-        static_cast<i64>(pc + 4) + (static_cast<i32>(imm) << 2));
+        static_cast<i64>(pc + 4u) + (static_cast<i64>(imm) * 4));
 }
 
 GuestAddress JumpTarget(GuestAddress pc, u32 raw) noexcept {

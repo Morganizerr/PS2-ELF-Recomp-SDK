@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.13.0
+# PS2-ELF-Recomp-SDK v0.14.2
 
 Open-source PlayStation 2 static recompilation SDK targeting **Android ARM64 (`arm64-v8a`)** (tested design target: Samsung Galaxy S9+ SM-G965F, Exynos 9810, Android 10 / Samsung DeX) with a clean host Linux C++20 CLI and automated test suite.
 
@@ -53,19 +53,19 @@ The current `StaticRecompiler` emits C++20 functions that call `EeRuntime` seman
 
 The `dependencies` command inventories disc files and candidate ELF/IRX modules. It does not yet resolve runtime module imports/exports or prove load order. LOADFILE RPC is explicitly unsupported until a real IOP module loader exists; this avoids returning a fake success for modules that were never loaded.
 
-See `docs/audit-v0.13.0.md` for this update's scope and verification boundaries.
+See `docs/audit-v0.14.2.md` for this update's scope and verification boundaries.
 
-## Verification Summary (v0.13.0)
+## Verification Summary (v0.14.2)
 
-- **Linux Release build:** verified with GCC 14.2.0, C++20, `-Wall -Wextra -Wpedantic -Werror`; `ps2recomp` and `ps2sdk` linked successfully, including the v0.13.0 reachability telemetry changes.
-- **GoogleTest:** not run in this environment. Test sources are included and GitHub Actions is configured to run them.
+- **Linux Release build:** verified with GCC 14.2.0, C++20, `-Wall -Wextra -Wpedantic -Werror`; `ps2recomp` and `ps2sdk` linked successfully after v0.14.2 control-flow fixes.
+- **GoogleTest:** not run in this environment; GoogleTest was not available locally and FetchContent configuration could not complete. New regression tests are included for CI.
 - **Android APK / NDK:** not built in this environment; CI configuration is not proof of a successful APK.
 - **IOP loader:** PT_LOAD ELF32/MIPS ET_EXEC mapping is supported with segment bounds, overlap, alignment, duplicate-name and IOP RAM alias validation. Relocatable IRX (ET_REL), symbol resolution, relocation and module start/stop remain unsupported.
 - **Native recompilation:** generated C++ is compiled by the host/Android compiler but still calls `EeRuntime` semantic helpers. This is an interpreter-backed C++ translation layer, not a direct/self-contained R5900-to-ARM64 code generator.
 - **Graphics/audio:** GS software path, Vulkan staging/probe, and SPU2 foundations are partial. A complete GS Vulkan renderer, VU microprogram compatibility and Android audio output are not claimed.
 - **Game compatibility:** no retail-game boot or gameplay is claimed. Homebrew Lab is a validation harness, not the final game runtime.
 
-## Android Native Port ZIP Export (v0.13.0)
+## Android Native Port ZIP Export (v0.14.2)
 
 The Android app can export a self-contained per-game Android/NDK project ZIP from a selected PS2 ELF or directly from an ISO/BIN by extracting the `SYSTEM.CNF` BOOT2 ELF first. The archive contains generated C++ region files, the SDK's MIT-licensed runtime source subset, Android Gradle/CMake scaffolding, a GitHub Actions ARM64 build workflow, and analysis reports. It intentionally does not bundle commercial game images, BIOS files, or game assets.
 

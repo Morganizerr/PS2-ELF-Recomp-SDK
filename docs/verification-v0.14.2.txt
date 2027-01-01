@@ -1,0 +1,18 @@
+PS2-ELF-Recomp-SDK v0.14.2 verification
+Date: 2027-01-02
+
+Kotlin/JVM export regex regression: PASS
+- region function discovery
+- escaped namespace closing-brace terminator
+- final generated region body extraction
+
+Host CMake configure: PASS
+Host C++20 Release build with -Wall -Wextra -Wpedantic -Werror: PASS (24/24 build steps)
+ps2recomp --version: PASS (0.14.2)
+ps2sdk --version: PASS (0.14.2)
+Bundled native_port_template.zip integrity: PASS (142 entries)
+
+Android Gradle/NDK APK build: NOT VERIFIED
+Physical Android SAF ZIP export: NOT VERIFIED
+GoogleTest suite: NOT RUN
+Retail PS2 game boot/gameplay: NOT VERIFIED

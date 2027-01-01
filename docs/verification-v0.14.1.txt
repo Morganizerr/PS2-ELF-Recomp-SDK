@@ -1,0 +1,16 @@
+PS2-ELF-Recomp-SDK v0.14.1 verification
+Date: 2027-01-02
+
+Input archive integrity: PASS
+Host CMake configure (Linux, GCC 14.2.0, C++20): PASS
+Host Release build (PS2SDK_BUILD_TESTS=OFF, warnings-as-errors): PASS
+CLI version: PASS (ps2recomp 0.14.1)
+GoogleTest suite: NOT RUN (GoogleTest dependency unavailable; FetchContent did not complete)
+Android Gradle/NDK APK: NOT RUN
+Retail PS2 game boot/gameplay: NOT VERIFIED
+
+Change under test:
+- CFG direct-call and indirect-call continuation edge after the delay slot (PC+8).
+- Regression test source added to tests/unit/test_v014_decoder_cfg.cpp.
+
+Important: this build verifies host compilation only. It does not establish complete opcode semantic coverage, direct ARM64 lowering, or retail-game compatibility.

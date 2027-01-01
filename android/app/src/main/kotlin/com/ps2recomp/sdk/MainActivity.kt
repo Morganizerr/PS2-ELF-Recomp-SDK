@@ -48,7 +48,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.13.0).
+ * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.14.2).
  * Neutral matte-charcoal desktop chrome inspired by Visual Studio / Windows 11 Dark.
  * Zero colored UI accents on chrome; color is reserved exclusively for syntax highlighting
  * inside code panes. Includes real dropdown PopupMenus, one-tap Copy buttons,
@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectSlug: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.13.0"
+    private var sdkVer: String = "0.14.2"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -1576,7 +1576,7 @@ class MainActivity : AppCompatActivity() {
         if (matches.isEmpty()) {
             throw IllegalStateException("The recompiler output contains no region_* functions; ZIP export was stopped.")
         }
-        val namespaceEnd = Regex("(?m)^}\\s*//\\s*namespace ps2_game\\s*$")
+        val namespaceEnd = Regex("(?m)^\\}\\s*//\\s*namespace ps2_game\\s*$")
             .findAll(cppSource).lastOrNull()?.range?.first ?: cppSource.length
         return matches.mapIndexed { index, match ->
             val end = if (index + 1 < matches.size) matches[index + 1].range.first else namespaceEnd
