@@ -34,6 +34,12 @@ struct RecompileOptions {
     bool emit_ir_comments = false;
 };
 
+struct ExcludedDataFunctionRecord {
+    GuestAddress start_pc = 0;
+    GuestAddress end_pc = 0;
+    std::string reason;
+};
+
 struct RecompileOutput {
     std::string cpp_source;
     std::size_t function_count = 0;
@@ -44,6 +50,8 @@ struct RecompileOutput {
     std::size_t function_starts_from_direct_call = 0;
     std::size_t function_starts_from_post_return_heuristic = 0;
     std::size_t function_starts_from_symbol = 0;
+    std::size_t excluded_data_function_count = 0;
+    std::vector<ExcludedDataFunctionRecord> excluded_data_functions;
     std::size_t translated_instructions = 0;
     std::size_t unsupported_instructions = 0;
     std::size_t confirmed_unsupported = 0;

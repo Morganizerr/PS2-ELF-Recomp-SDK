@@ -1,0 +1,23 @@
+{
+  "version": "0.19.23",
+  "feature": "EE syscall to SIF DMA memory bridge",
+  "validation": {
+    "sdk_configure_werror": "pass",
+    "sif_dma_dispatch_regression": "pass_end_to_end_ee_ram_to_iop_ram",
+    "native_port_cpp_syntax": "pass",
+    "native_cmake_configure": "pass",
+    "full_host_executable": "pass",
+    "host_builtin_smoke": "pass_scheduler_native_dispatch_elf_loader",
+    "android_apk": "not_run",
+    "retail_gameplay": "not_verified"
+  },
+  "limitations": [
+    "first descriptor only",
+    "no SIF completion interrupt lifecycle",
+    "sendSifCommand unavailable",
+    "end-to-end upstream RPC completion incomplete",
+    "EE/IOP cycle scheduling incomplete",
+    "ISO/BIN IOP VFS mounting incomplete",
+    "SPU2, memory card, VIF, GIF, GS and VU integration incomplete"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": "0.19.34",
+  "title": "Lazy bounded ISO/BIN reads for IOP virtual-disc handles",
+  "changes": [
+    "DiscSession exposes indexed file-size and offset-range reads.",
+    "IOP virtual-disc file handles retain path and size instead of buffering entire files.",
+    "Android native host uses DiscSession range reads and SDK vendored runtime is synchronized."
+  ],
+  "validation": {
+    "sdk_warnings_as_errors_configure": "PASS",
+    "sdk_iop_bridge_cdvd_ee_upstream_iop_build": "PASS",
+    "adapter_virtual_disc_range_smoke": "PASS",
+    "cooked_iso_and_raw_bin_range_smoke": "PASS",
+    "android_vendored_adapter_compile": "PASS",
+    "android_native_port_syntax_check": "PASS",
+    "android_apk": "NOT_RUN",
+    "retail_boot": "NOT_RUN"
+  },
+  "boot_ready": false
+}

@@ -155,6 +155,7 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
     std::set<GuestAddress> region_starts{min_pc};
     std::set<GuestAddress> direct_call_starts;
     std::set<GuestAddress> post_return_starts;
+    std::set<GuestAddress> post_return_data_starts;
     if (entry_pc >= min_pc && entry_pc < max_pc) {
         func_starts.insert(entry_pc);
         entry_starts.insert(entry_pc);
@@ -185,9 +186,56 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
             ++db.returns;
             const std::size_t next_idx = insn.has_delay_slot ? i + 2 : i + 1;
             if (next_idx < instructions.size()) {
+                // A return followed by embedded tables/assets is common in stripped
+                // PS2 executables. Do not promote every post-return byte sequence to
+                // a function: require a short, contiguous, fully decoded prologue.
+                // Direct-call targets and ELF symbols remain authoritative and are
+                // not subject to this heuristic.
+                constexpr std::size_t kPostReturnLookahead = 4;
+                std::size_t contiguous_supported = 0;
+                bool has_stack_frame_evidence = false;
+                GuestAddress expected_pc = instructions[next_idx].pc;
+                for (std::size_t look = next_idx;
+                     look < instructions.size() && contiguous_supported < kPostReturnLookahead;
+                     ++look) {
+                    const auto& probe = instructions[look];
+                    if (probe.pc != expected_pc || !probe.is_supported) break;
+                    ++contiguous_supported;
+                    // A common MIPS/R5900 function entry adjusts SP or saves a
+                    // callee-saved/link register through SP. This extra evidence
+                    // rejects post-return asset/table bytes that happen to decode
+                    // as legal instructions. It is intentionally only a heuristic;
+                    // direct-call and symbol discoveries are unaffected.
+                    const u8 op = probe.primary_opcode;
+                    const bool stack_adjust = (op == 0x09u || op == 0x19u) &&
+                        probe.rs == 29u && probe.rt == 29u;
+                    const bool stack_store = probe.rs == 29u &&
+                        (op == 0x28u || op == 0x29u || op == 0x2Bu ||
+                         op == 0x3Fu || op == 0x1Fu);
+                    has_stack_frame_evidence = has_stack_frame_evidence ||
+                        stack_adjust || stack_store;
+                    expected_pc += 4u;
+                }
                 const GuestAddress candidate = instructions[next_idx].pc;
-                func_starts.insert(candidate);
-                post_return_starts.insert(candidate);
+                if (contiguous_supported >= 3) {
+                    // Keep a boundary for every candidate so a data tail is not
+                    // merged into the preceding function (which can make IR
+                    // optimization pathological). Only emit it as code when the
+                    // post-return sequence has credible function-frame evidence.
+                    func_starts.insert(candidate);
+                    post_return_starts.insert(candidate);
+                    std::size_t unsupported_lookahead = 0;
+                    std::size_t zero_lookahead = 0;
+                    for (std::size_t look = next_idx;
+                         look < instructions.size() && look < next_idx + 32; ++look) {
+                        if (!instructions[look].is_supported) ++unsupported_lookahead;
+                        if (instructions[look].raw == 0) ++zero_lookahead;
+                    }
+                    if (!has_stack_frame_evidence &&
+                        (zero_lookahead >= 8 || unsupported_lookahead >= 2)) {
+                        post_return_data_starts.insert(candidate);
+                    }
+                }
             }
         } else if (insn.opcode == mips::Opcode::Jr && !insn.is_return) {
             db.xrefs.push_back({insn.pc, 0, XrefKind::Jump});
@@ -208,6 +256,8 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
         fn.from_region_start = region_starts.count(fn.start_pc) != 0;
         fn.from_direct_call = direct_call_starts.count(fn.start_pc) != 0;
         fn.from_post_return_heuristic = post_return_starts.count(fn.start_pc) != 0;
+        fn.suspected_embedded_data = post_return_data_starts.count(fn.start_pc) != 0 &&
+            (fn.end_pc - fn.start_pc) >= 0x100u;
         const auto sym = symbol_hints.find(fn.start_pc);
         if (sym != symbol_hints.end() && !sym->second.empty()) {
             fn.name = sym->second;

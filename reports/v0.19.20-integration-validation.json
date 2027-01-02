@@ -1,0 +1,26 @@
+{
+  "version": "0.19.20",
+  "date": "2027-01-02",
+  "changes": [
+    "Integrated vendored ps2xIOP into top-level SDK CMake as ps2_iop.",
+    "Linked ps2sdk_ee transitively against ps2_iop.",
+    "Integrated ps2xIOP into HMSTH Android native CMake for Android and host targets."
+  ],
+  "validation": {
+    "sdk_configure": "PASS",
+    "sdk_full_host_build": "PASS",
+    "sdk_warnings_as_errors": "ON",
+    "ps2xIOP_standalone_build": "PASS",
+    "ps2xIOP_ctest": "5/5 PASS",
+    "hmsth_android_cmake_configure": "PASS",
+    "hmsth_ps2_iop_target_build": "PASS",
+    "hmsth_full_generated_host_build": "TIMEOUT after compiling registry shards; not passed",
+    "android_apk": "NOT BUILT per user request",
+    "retail_game_boot": "NOT VERIFIED"
+  },
+  "remaining": [
+    "Implement IopHost adapter between ps2xIOP and EE memory/dispatch/audio/filesystem.",
+    "Wire EE-to-IOP and IOP-to-EE SIF/RPC scheduling and DMA synchronization.",
+    "Validate retail HMSTH boot and game runtime."
+  ]
+}

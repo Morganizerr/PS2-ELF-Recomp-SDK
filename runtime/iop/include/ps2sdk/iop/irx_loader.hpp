@@ -8,6 +8,7 @@
 #include <cstring>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ps2sdk::iop {
@@ -83,6 +84,15 @@ public:
         };
 
         if (image.size() < 52u) return fail("IRX image shorter than ELF32 header");
+        if (!fallback_name.empty() && FindByName(fallback_name) != nullptr) {
+            return fail("IRX module name is already registered");
+        }
+
+        // IRX loading can fail late (for example on an unsupported relocation).
+        // Perform all writes against a private IOP snapshot and commit only after
+        // every section and relocation has been validated successfully. This
+        // prevents a rejected module from leaving partially mapped bytes in RAM.
+        IopRuntime staged_iop = iop;
         if (image[0] != 0x7Fu || image[1] != 'E' || image[2] != 'L' || image[3] != 'F') {
             return fail("Invalid ELF magic");
         }
@@ -182,12 +192,12 @@ public:
             if (!s.mapped) continue;
             if (s.type == kShtNoBits) {
                 zeros.assign(s.size, 0u);
-                if (!iop.WriteBytes(s.loaded_addr, zeros)) {
+                if (!staged_iop.WriteBytes(s.loaded_addr, zeros)) {
                     return fail("Failed to zero-fill BSS section in IOP RAM");
                 }
             } else {
                 const auto src_span = image.subspan(s.offset, s.size);
-                if (!iop.WriteBytes(s.loaded_addr, src_span)) {
+                if (!staged_iop.WriteBytes(s.loaded_addr, src_span)) {
                     return fail("Failed to copy section bytes into IOP RAM");
                 }
             }
@@ -227,6 +237,9 @@ public:
                 break;
             }
         }
+        if (FindByName(rec.name) != nullptr) {
+            return fail("IRX module name from .iopmod is already registered");
+        }
 
         // Apply MIPS SHT_REL relocations targeting mapped sections.
         u32 reloc_count = 0;
@@ -241,19 +254,29 @@ public:
                 return fail("SHT_REL missing valid SHT_SYMTAB link");
             }
             const auto& symtab = sections[rel_sec.link];
-            const u32 sym_entsize = (symtab.entsize >= 16u) ? symtab.entsize : 16u;
+            if (symtab.entsize < 16u || (symtab.size % symtab.entsize) != 0u) {
+                return fail("SHT_SYMTAB has invalid ELF32 symbol entry size");
+            }
+            const u32 sym_entsize = symtab.entsize;
             if (static_cast<u64>(symtab.offset) + symtab.size > image.size()) {
                 return fail("SHT_SYMTAB exceeds IRX image bounds");
             }
-            const u32 rel_entsize = (rel_sec.entsize >= 8u) ? rel_sec.entsize : 8u;
+            if (rel_sec.entsize < 8u) {
+                return fail("SHT_REL has invalid ELF32 relocation entry size");
+            }
+            const u32 rel_entsize = rel_sec.entsize;
             if (static_cast<u64>(rel_sec.offset) + rel_sec.size > image.size()) {
                 return fail("SHT_REL exceeds IRX image bounds");
+            }
+            if ((rel_sec.size % rel_entsize) != 0u) {
+                return fail("SHT_REL size is not a multiple of its entry size");
             }
 
             struct PendingHi16 {
                 u32 loc = 0;
                 u32 word = 0;
                 u32 sym_val = 0;
+                u32 sym_index = 0;
             };
             std::vector<PendingHi16> pending_hi16;
 
@@ -264,12 +287,16 @@ public:
                 const u8 r_type = static_cast<u8>(r_info & 0xFFu);
                 const u32 sym_idx = r_info >> 8u;
 
-                if (r_offset + 4u > target.size) {
+                if (static_cast<u64>(r_offset) + 4u > target.size) {
                     return fail("Relocation offset outside target section");
                 }
-                const u64 sym_pos = static_cast<u64>(symtab.offset) + static_cast<u64>(sym_idx) * sym_entsize;
+                const u64 sym_entry_offset = static_cast<u64>(sym_idx) * sym_entsize;
+                if (sym_entry_offset + 16u > symtab.size) {
+                    return fail("Relocation symbol index exceeds linked symbol table");
+                }
+                const u64 sym_pos = static_cast<u64>(symtab.offset) + sym_entry_offset;
                 if (sym_pos + 16u > image.size()) {
-                    return fail("Relocation symbol index out of range");
+                    return fail("Relocation symbol entry exceeds IRX image bounds");
                 }
                 const u32 st_value = rd32(static_cast<std::size_t>(sym_pos) + 4u);
                 const u16 st_shndx = rd16(static_cast<std::size_t>(sym_pos) + 14u);
@@ -281,38 +308,48 @@ public:
 
                 const u32 loc = target.loaded_addr + r_offset;
                 if ((loc & 3u) != 0u) return fail("Unaligned MIPS relocation address");
-                u32 word = iop.Read32(loc);
+                u32 word = staged_iop.Read32(loc);
 
                 switch (r_type) {
                     case kRMipsNone:
                         break;
                     case kRMips32:
                         word += S;
-                        iop.Write32(loc, word);
+                        staged_iop.Write32(loc, word);
                         ++reloc_count;
                         break;
                     case kRMips26: {
                         const u32 target_addr = (((word & 0x03FFFFFFu) << 2u) + S) & 0x0FFFFFFCu;
                         word = (word & 0xFC000000u) | (target_addr >> 2u);
-                        iop.Write32(loc, word);
+                        staged_iop.Write32(loc, word);
                         ++reloc_count;
                         break;
                     }
                     case kRMipsHi16:
-                        pending_hi16.push_back(PendingHi16{loc, word, S});
+                        pending_hi16.push_back(PendingHi16{loc, word, S, sym_idx});
                         break;
                     case kRMipsLo16: {
                         const i32 lo_s = static_cast<i16>(word & 0xFFFFu);
                         const u32 new_lo = static_cast<u32>(lo_s + static_cast<i32>(S)) & 0xFFFFu;
-                        iop.Write32(loc, (word & 0xFFFF0000u) | new_lo);
+                        staged_iop.Write32(loc, (word & 0xFFFF0000u) | new_lo);
                         ++reloc_count;
-                        for (const auto& hi : pending_hi16) {
-                            const i32 ahl = (static_cast<i32>(hi.word & 0xFFFFu) << 16) + lo_s;
-                            const u32 adjusted_hi = static_cast<u32>(ahl + static_cast<i32>(hi.sym_val) + 0x8000) >> 16u;
-                            iop.Write32(hi.loc, (hi.word & 0xFFFF0000u) | (adjusted_hi & 0xFFFFu));
+                        // A LO16 relocation pairs only with pending HI16 relocations
+                        // for the same symbol. Multiple symbols may have interleaved
+                        // HI16 entries in one relocation section.
+                        auto pending = pending_hi16.begin();
+                        while (pending != pending_hi16.end()) {
+                            if (pending->sym_index != sym_idx) {
+                                ++pending;
+                                continue;
+                            }
+                            const i32 ahl = (static_cast<i32>(pending->word & 0xFFFFu) << 16) + lo_s;
+                            const u32 adjusted_hi = static_cast<u32>(
+                                ahl + static_cast<i32>(pending->sym_val) + 0x8000) >> 16u;
+                            staged_iop.Write32(pending->loc,
+                                (pending->word & 0xFFFF0000u) | (adjusted_hi & 0xFFFFu));
                             ++reloc_count;
+                            pending = pending_hi16.erase(pending);
                         }
-                        pending_hi16.clear();
                         break;
                     }
                     default:
@@ -326,6 +363,7 @@ public:
 
         rec.relocations_applied = reloc_count;
         rec.state = IrxModuleState::Mapped;
+        iop = std::move(staged_iop);
         next_alloc_addr_ = AlignUp(cursor, 16u);
         modules_.push_back(rec);
         if (out_record != nullptr) *out_record = rec;

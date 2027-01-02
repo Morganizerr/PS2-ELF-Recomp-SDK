@@ -1,5 +1,7 @@
 add_library(ps2sdk_ee STATIC
     src/ee_runtime.cpp
+    src/ee_scheduler.cpp
+    include/ps2sdk/ee/ee_execution_session.hpp
 )
 target_include_directories(ps2sdk_ee PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include

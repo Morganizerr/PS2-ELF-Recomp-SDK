@@ -120,6 +120,8 @@ public:
     [[nodiscard]] bool IsBranchPending() const noexcept { return branch_pending_; }
     [[nodiscard]] GuestAddress GetBranchTarget() const noexcept { return branch_target_; }
     [[nodiscard]] bool IsInDelaySlot() const noexcept { return in_delay_slot_; }
+    [[nodiscard]] bool IsDelaySlotNullified() const noexcept { return nullify_delay_slot_; }
+    void ClearNullifiedDelaySlot() noexcept { nullify_delay_slot_ = false; }
     void ClearBranchState() noexcept {
         branch_pending_ = false;
         branch_target_ = 0;
@@ -159,6 +161,10 @@ public:
     void ExecMultu(u8 rs, u8 rt) noexcept;
     void ExecDiv(u8 rs, u8 rt) noexcept;
     void ExecDivu(u8 rs, u8 rt) noexcept;
+    void ExecDmult(u8 rs, u8 rt) noexcept;
+    void ExecDmultu(u8 rs, u8 rt) noexcept;
+    void ExecDdiv(u8 rs, u8 rt) noexcept;
+    void ExecDdivu(u8 rs, u8 rt) noexcept;
     void ExecMult1(u8 rs, u8 rt) noexcept;
     void ExecMultu1(u8 rs, u8 rt) noexcept;
     void ExecDiv1(u8 rs, u8 rt) noexcept;

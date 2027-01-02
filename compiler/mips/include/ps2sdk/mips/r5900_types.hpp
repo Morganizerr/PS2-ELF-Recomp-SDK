@@ -56,7 +56,7 @@ enum class Opcode {
     // R5900 shift-amount control register transfers (PS2-specific).
     Mfsa, Mtsa,
     Dsllv, Dsrlv, Dsrav,
-    Madd, Maddu, Mult, Multu, Div, Divu,
+    Madd, Maddu, Mult, Multu, Div, Divu, Dmult, Dmultu, Ddiv, Ddivu,
     Mfc2, Mtc2,
     Add, Addu, Sub, Subu,
     And, Or, Xor, Nor,

@@ -116,6 +116,36 @@ TEST(R5900DecoderTest, DecodesAndDisassemblesRealGameCrt0Instructions) {
     EXPECT_EQ(mips::R5900Decoder::Disassemble(mthi), "mthi $zero");
 }
 
+TEST(R5900DecoderTest, DecodesMips64MultiplyDivideInstructions) {
+    const auto dmult = mips::R5900Decoder::Decode(0x00100000u, (8u << 21) | (9u << 16) | 0x1Cu);
+    const auto dmultu = mips::R5900Decoder::Decode(0x00100004u, (8u << 21) | (9u << 16) | 0x1Du);
+    const auto ddiv = mips::R5900Decoder::Decode(0x00100008u, (8u << 21) | (9u << 16) | 0x1Eu);
+    const auto ddivu = mips::R5900Decoder::Decode(0x0010000Cu, (8u << 21) | (9u << 16) | 0x1Fu);
+    EXPECT_TRUE(dmult.is_supported);
+    EXPECT_TRUE(dmultu.is_supported);
+    EXPECT_TRUE(ddiv.is_supported);
+    EXPECT_TRUE(ddivu.is_supported);
+    EXPECT_EQ(dmult.opcode, mips::Opcode::Dmult);
+    EXPECT_EQ(dmultu.opcode, mips::Opcode::Dmultu);
+    EXPECT_EQ(ddiv.opcode, mips::Opcode::Ddiv);
+    EXPECT_EQ(ddivu.opcode, mips::Opcode::Ddivu);
+}
+
+TEST(EeRuntimeTest, ExecutesMips64MultiplyDivideInstructions) {
+    ee::EeRuntime ee;
+    ee.SetGprU64(8, 0xFFFFFFFFFFFFFFFFull);
+    ee.SetGprU64(9, 2ull);
+    EXPECT_TRUE(ee.StepInterpreter(0x00100000u, (8u << 21) | (9u << 16) | 0x1Du));
+    EXPECT_EQ(ee.GetLo(), 0xFFFFFFFFFFFFFFFEull);
+    EXPECT_EQ(ee.GetHi(), 1ull);
+
+    ee.SetGprU64(8, static_cast<u64>(-100ll));
+    ee.SetGprU64(9, 7ull);
+    EXPECT_TRUE(ee.StepInterpreter(0x00100004u, (8u << 21) | (9u << 16) | 0x1Eu));
+    EXPECT_EQ(static_cast<i64>(ee.GetLo()), -14ll);
+    EXPECT_EQ(static_cast<i64>(ee.GetHi()), -2ll);
+}
+
 TEST(RecompilerAndCfgTest, GeneratesCppPreservingDelaySlotsAndNoSilentNop) {
     const auto elf_bytes = test::BuildValidSyntheticPs2Elf();
     const auto analysis = elf::ElfAnalyzer::AnalyzeBuffer(elf_bytes, "synthetic.elf");

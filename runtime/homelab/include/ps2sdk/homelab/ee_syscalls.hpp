@@ -50,6 +50,7 @@ public:
     using LogCallback = std::function<void(const std::string& category, const std::string& message)>;
     using IntcMaskCallback = std::function<void(u32 bit, bool enable)>;
     using ExitCallback = std::function<void(i32 exit_code)>;
+    using SifDmaCallback = std::function<bool(u32 source, u32 destination, u32 size)>;
 
     static constexpr u32 kDefaultEeRamSize = 32u * 1024u * 1024u;  // 32 MB
     static constexpr u32 kDefaultHeapBase  = 0x00200000u;
@@ -96,6 +97,7 @@ public:
     void SetLogCallback(LogCallback cb) { log_cb_ = std::move(cb); }
     void SetIntcMaskCallback(IntcMaskCallback cb) { intc_mask_cb_ = std::move(cb); }
     void SetExitCallback(ExitCallback cb) { exit_cb_ = std::move(cb); }
+    void SetSifDmaCallback(SifDmaCallback cb) { sif_dma_cb_ = std::move(cb); }
 
     static constexpr u32 NormalizeSyscallId(u32 raw_id) noexcept {
         // PS2 interrupt-safe syscalls are encoded as negative numbers (e.g. -0x1A, -0x79).
@@ -394,6 +396,14 @@ public:
                                       " dst=0x" + ToHex(d_dst) +
                                       " sz=" + std::to_string(d_sz) +
                                       " attr=0x" + ToHex(d_att);
+                    // The syscall dispatcher owns descriptor decoding; the platform
+                    // supplies the concrete EE-RAM -> IOP-RAM memory bridge.
+                    if (sif_dma_cb_ && d_sz != 0u) {
+                        const bool dma_ok = sif_dma_cb_(d_src, d_dst, d_sz);
+                        sum += dma_ok ? " DMA_COPY_OK" : " DMA_COPY_FAILED";
+                    } else if (!sif_dma_cb_) {
+                        sum += " DMA_COPY_UNBOUND";
+                    }
                     if (ext_send_buf != 0u) {
                         sum += " ext_src=0x" + ToHex(ext_send_buf) +
                                " ext_sz=" + std::to_string(ext_send_size);
@@ -551,6 +561,7 @@ private:
     LogCallback log_cb_;
     IntcMaskCallback intc_mask_cb_;
     ExitCallback exit_cb_;
+    SifDmaCallback sif_dma_cb_;
 
     std::unordered_map<u32, EeThreadEntry> threads_;
     std::unordered_map<u32, EeSemaEntry> semas_;

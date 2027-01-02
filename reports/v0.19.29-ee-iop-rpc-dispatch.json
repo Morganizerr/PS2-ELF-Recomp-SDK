@@ -1,0 +1,29 @@
+{
+  "version": "0.19.29",
+  "feature": "EE-to-upstream IOP RPC dispatch bridge",
+  "implemented": [
+    "IopRpcHle bind callback consults upstream IopSubsystem::canBindRpc",
+    "IopRpcHle dispatch callback routes request metadata and EE guest buffers to IopSubsystem::handleRpc",
+    "Synchronous handled replies propagate the EE client completion semaphore",
+    "Unsupported service IDs are rejected at bind",
+    "Standalone regression covers request propagation, reply visibility, and completion propagation"
+  ],
+  "validation": {
+    "sdk_cmake_warnings_as_errors": "PASS",
+    "sdk_ps2sdk_ee_and_iop_bridge_build": "PASS",
+    "full_sdk_host_build": "PASS",
+    "upstream_rpc_dispatch_smoke": "PASS",
+    "android_native_port_syntax_check": "PASS",
+    "hmsth_full_host_executable_build": "NOT_VERIFIED_TIMEOUT_DURING_GENERATED_REGISTRY_SHARDS",
+    "android_apk": "NOT_RUN",
+    "retail_boot_gameplay": "NOT_RUN"
+  },
+  "remaining_blockers": [
+    "complete asynchronous RPC queue and callback timing",
+    "EE/IOP cycle scheduling",
+    "complete ISO/BIN IOP VFS and CDVD protocol",
+    "IOP thread scheduling and retail IRX init/exit lifecycle",
+    "VIF/GIF/GS/VU/SPU2 integration"
+  ],
+  "boot_ready": false
+}

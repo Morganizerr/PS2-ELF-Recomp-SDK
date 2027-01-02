@@ -99,6 +99,12 @@ void VerifyDiscLayout(bool raw) {
     ASSERT_TRUE(entries.Ok()) << entries.GetError().message;
     ASSERT_EQ(entries.Value().size(), 1u);
     EXPECT_EQ(entries.Value()[0].path, "SYSTEM.CNF");
+    EXPECT_EQ(entries.Value()[0].extent_lba, 21u);
+
+    const auto range = extractor.ExtractFileRange(path, entries.Value()[0], 7u, 8u);
+    ASSERT_TRUE(range.Ok()) << range.GetError().message;
+    ASSERT_EQ(range.Value().size(), 8u);
+    EXPECT_EQ(std::string(range.Value().begin(), range.Value().end()), " cdrom0:");
 
     const auto cnf = extractor.ReadSystemCnf(path);
     ASSERT_TRUE(cnf.Ok()) << cnf.GetError().message;

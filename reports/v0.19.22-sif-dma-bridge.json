@@ -1,0 +1,21 @@
+{
+  "version": "0.19.22",
+  "feature": "bidirectional SIF DMA bridge primitive",
+  "validation": {
+    "sdk_configure": "PASS",
+    "sdk_iop_bridge_build": "PASS",
+    "adapter_smoke_with_bidirectional_dma": "PASS",
+    "app_native_cmake_configure": "PASS",
+    "app_adapter_translation_unit": "PASS",
+    "full_app_host_build": "NOT_VERIFIED",
+    "android_apk": "NOT_RUN",
+    "retail_gameplay": "NOT_VERIFIED"
+  },
+  "limitations": [
+    "DMA primitive not connected to EE syscall descriptor path",
+    "SIF RPC and EE command interrupt delivery incomplete",
+    "EE/IOP cycle scheduling disconnected",
+    "ISO/BIN image not mounted into IOP VFS",
+    "SPU2 audio and memory-card backends not connected"
+  ]
+}

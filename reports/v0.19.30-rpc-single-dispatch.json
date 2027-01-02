@@ -1,0 +1,28 @@
+{
+  "version": "0.19.30",
+  "feature": "prevent duplicate EE-to-upstream IOP RPC dispatch",
+  "implemented": [
+    "Removed duplicate callback invocation from IopRpcHle::HandleCall",
+    "One EE RPC packet invokes the synchronous upstream backend once",
+    "Regression asserts exactly one dispatch and validates reply visibility and completion semaphore",
+    "Mirrored SDK router and test into Android vendored runtime"
+  ],
+  "validation": {
+    "sdk_cmake_warnings_as_errors": "PASS",
+    "sdk_ps2sdk_iop_bridge_ee_cdvd_mips_targets": "PASS",
+    "rpc_dispatch_smoke_compile_warnings_as_errors": "PASS",
+    "rpc_dispatch_smoke_execution": "PASS",
+    "android_native_port_syntax_check": "PASS",
+    "full_hmsth_host_executable": "NOT_RUN",
+    "android_apk": "NOT_RUN",
+    "retail_boot_gameplay": "NOT_RUN"
+  },
+  "boot_ready": false,
+  "remaining_blockers": [
+    "asynchronous RPC callback/nowait scheduling",
+    "full EE/IOP cycle scheduling",
+    "complete ISO/BIN-backed IOP VFS and CDVD protocol",
+    "IOP thread scheduling and full IRX lifecycle",
+    "VIF/GIF/GS/VU/SPU2 integration"
+  ]
+}

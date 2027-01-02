@@ -23,6 +23,8 @@ struct IsoEntry {
     std::string path;
     u64 size_bytes = 0;
     bool is_directory = false;
+    // ISO9660 logical block address. Zero for entries from non-ISO extractors.
+    u32 extent_lba = 0;
 };
 
 // Classify a binary buffer using magic signatures rather than assuming

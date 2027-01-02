@@ -1,0 +1,23 @@
+{
+  "version": "0.19.24",
+  "feature": "bounded IOP-to-EE SIF command transport queue",
+  "limits": {
+    "pending_messages": 64,
+    "packet_bytes": 4096
+  },
+  "validation": {
+    "sdk_cmake_configure_warnings_as_errors": "PASS",
+    "ps2sdk_iop_bridge_build": "PASS",
+    "adapter_smoke_enqueue_dequeue_validation_backpressure": "PASS",
+    "app_cmake_configure": "PASS",
+    "full_app_host_build": "NOT_VERIFIED_TIMEOUT_DURING_GENERATED_SHARD_COMPILATION",
+    "android_apk": "NOT_RUN",
+    "retail_gameplay": "NOT_VERIFIED"
+  },
+  "limitations": [
+    "EE-side queue consumer and SIF0 interrupt delivery are not wired",
+    "RPC reply completion and semaphore signalling are not end-to-end",
+    "Android DiscSession, SDK IopRuntime and IrxLoader are not attached to IopRpcHle",
+    "ISO/BIN to IOP VFS mounting and EE/IOP cycle scheduling remain incomplete"
+  ]
+}

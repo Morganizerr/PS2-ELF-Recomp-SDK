@@ -46,6 +46,8 @@ add_executable(ps2sdk_unit_tests
     unit/test_v0186_coverage.cpp
     unit/test_v0187_cop0_tlb.cpp
     unit/test_v0192_disc_boot_loader.cpp
+    unit/test_ee_scheduler.cpp
+    unit/test_ee_execution_session.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

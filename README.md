@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.19.6
+# PS2-ELF-Recomp-SDK v0.19.10
 
 Open-source PlayStation 2 ELF analysis and static recompilation SDK with an Android ARM64 developer application and Homebrew Lab. The SDK accepts ELF32, ISO9660 images and raw BIN images for inspection and recompilation workflows.
 
@@ -87,11 +87,41 @@ Subsystem status is tracked in `PORTING_STATUS.md`. In particular, IOP/IRX reloc
 
 ## HMSTH baseline
 
-The latest recorded HMSTH input is `SLUS_202.51` extracted from the user's BIN. The v0.19.2 measured recompilation baseline is 4,089 generated functions, 363,095 translated instructions, 4,905 unsupported occurrences and 2,199 statically reachable unsupported occurrences. Export readiness remains false. These counts are carried forward as a baseline, not represented as a new v0.19.6 recompilation measurement.
+The current HMSTH measurement for v0.19.9 is 4,089 generated functions, 363,519 translated instructions, 4,481 unsupported occurrences and 2,037 statically reachable unsupported occurrences. Export readiness remains false.
 
 See `PORTING_STATUS.md`, `docs/native-port-export.md` and the release notes for detailed scope and verification boundaries.
 
 
-## Android Vulkan requirement (v0.19.6)
+## Android Vulkan requirement (introduced in v0.19.8)
 
 The Android app minimum SDK is API 24 because the native Vulkan loader library is exposed to NDK applications from API 24. Android 10 (API 29), including the intended Galaxy S9+ target, meets this requirement. The native CMake project reports a clear error if configured below API 24.
+
+
+## v0.19.9 R5900 coverage update
+
+The compiler now decodes and lowers DMULT, DMULTU, DDIV and DDIVU, with matching EE runtime/interpreter operations. The current HMSTH measurement is 4,481 unsupported occurrences, including 2,037 statically reachable candidates. The export remains not ready for porting.
+
+
+## v0.19.10 HMSTH update
+
+The current HMSTH BOOT2 recompilation emits 4,087 functions and translates 299,465 instructions with zero unsupported instructions in emitted code. Two post-return data candidates are explicitly excluded and documented in `artifacts/hmsth-slus-20251/SLUS_202.51_report.json`. Host SDK/native project builds and finite native smoke tests pass; Android APK and gameplay are not yet verified.
+
+
+## v0.19.13 EE execution session
+
+The EE runtime now exposes `EeExecutionSession`, a small integration layer that loads a validated ELF image and runs bounded interpreter slices across frames. This is an execution harness, not a complete PS2 boot implementation. IOP/IRX, SIF/DMAC, VIF/GIF/GS, VU, CDVD protocol and SPU2 integration remain incomplete; retail-game boot and gameplay are not verified.
+
+
+## v0.19.14 HMSTH Android scheduler integration
+
+The native Android template now includes the persistent EE scheduler. After loading a BOOT ELF or PS2 ISO/BIN, the test UI can execute one bounded EE interpreter slice at a time. PC and pending branch-delay state persist between slices. This is an execution/debugging milestone, not a playable PS2 emulator: IOP/IRX/SIF, full CDVD services, DMAC/VIF/GIF/GS, VU microprograms, SPU2, and Vulkan rendering remain incomplete.
+
+
+## v0.19.19 IOP/IRX loader hardening
+
+IRX loading is transactional: failed validation or relocation no longer leaves partially written IOP RAM. Relocation entry sizing and symbol-table bounds are validated, and duplicate module names are rejected. A standalone regression harness is provided under `tests/manual/`. This does not yet provide full IRX module execution or retail-game compatibility.
+
+
+### v0.19.20 IOP build integration
+
+The vendored `ps2xIOP` static library is now part of the top-level CMake build and is linked transitively by `ps2sdk_ee`. This validates compilation and link availability only; the EE/IOP host adapter and retail HMSTH boot path remain integration work.

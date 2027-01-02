@@ -56,11 +56,12 @@ Result<SectorLayout> DetectSectorLayout(std::ifstream& in, const std::filesystem
     return Result<SectorLayout>::Err(ErrorCode::InvalidFormat, "No ISO9660 PVD found (supported: 2048-byte ISO, 2352/2448-byte raw BIN (Mode 1/Mode 2))", path.string());
 }
 
-bool ReadUserData(std::ifstream& in, const SectorLayout& layout, u32 lba, u32 byte_count, std::vector<u8>& out) {
+bool ReadUserData(std::ifstream& in, const SectorLayout& layout, u32 lba,
+                  u64 file_offset, u32 byte_count, std::vector<u8>& out) {
     out.assign(byte_count, 0);
     std::size_t copied = 0;
     while (copied < byte_count) {
-        const u64 logical_offset = static_cast<u64>(lba) * 2048u + copied;
+        const u64 logical_offset = static_cast<u64>(lba) * 2048u + file_offset + copied;
         const u64 sector_index = logical_offset / 2048u;
         const u64 in_sector = logical_offset % 2048u;
         const auto chunk = std::min<std::size_t>(byte_count - copied, 2048u - in_sector);
@@ -75,7 +76,7 @@ bool ReadUserData(std::ifstream& in, const SectorLayout& layout, u32 lba, u32 by
 
 Result<std::pair<u32, u32>> ReadRootExtent(std::ifstream& in, const std::filesystem::path& path, const SectorLayout& layout) {
     std::vector<u8> pvd;
-    if (!ReadUserData(in, layout, 16, 2048, pvd)) return Result<std::pair<u32, u32>>::Err(ErrorCode::InvalidFormat, "ISO image too small for Primary Volume Descriptor", path.string());
+    if (!ReadUserData(in, layout, 16, 0, 2048, pvd)) return Result<std::pair<u32, u32>>::Err(ErrorCode::InvalidFormat, "ISO image too small for Primary Volume Descriptor", path.string());
     u32 root_lba = 0, root_size = 0;
     ReadLe32(pvd, 156 + 2, root_lba); ReadLe32(pvd, 156 + 10, root_size);
     return std::make_pair(root_lba, root_size);
@@ -98,7 +99,7 @@ void WalkDirectory(
     }
 
     std::vector<u8> buf;
-    if (!ReadUserData(in, layout, dir_lba, dir_size, buf)) return;
+    if (!ReadUserData(in, layout, dir_lba, 0, dir_size, buf)) return;
 
     std::size_t off = 0;
     while (off < buf.size()) {
@@ -162,7 +163,7 @@ Result<std::vector<elf::IsoEntry>> Iso9660Extractor::ListEntries(
     std::vector<elf::IsoEntry> entries;
     entries.reserve(records.size());
     for (auto& r : records) {
-        entries.push_back(elf::IsoEntry{std::move(r.path), r.size, r.is_dir});
+        entries.push_back(elf::IsoEntry{std::move(r.path), r.size, r.is_dir, r.lba});
     }
     return entries;
 }
@@ -190,16 +191,52 @@ Result<std::vector<u8>> Iso9660Extractor::ExtractFile(
     const std::string target = NormalizeQueryPath(entry_path);
     for (const auto& r : records) {
         if (!r.is_dir && NormalizeQueryPath(r.path) == target) {
-            std::vector<u8> data;
-            if (r.size > 0 && !ReadUserData(in, layout.Value(), r.lba, r.size, data)) {
-                return Result<std::vector<u8>>::Err(
-                    ErrorCode::IoError, "Failed reading file extent from ISO", r.path);
-            }
-            return data;
+            const elf::IsoEntry entry{r.path, r.size, r.is_dir, r.lba};
+            return ExtractFileRange(iso_path, entry, 0u, r.size);
         }
     }
     return Result<std::vector<u8>>::Err(
         ErrorCode::InvalidArgument, "Entry not found in ISO9660 image: " + entry_path, iso_path.string());
+}
+
+
+Result<std::vector<u8>> Iso9660Extractor::ExtractFileRange(
+    const std::filesystem::path& iso_path,
+    const elf::IsoEntry& entry,
+    u64 offset,
+    std::size_t length) const {
+    if (entry.is_directory) {
+        return Result<std::vector<u8>>::Err(
+            ErrorCode::InvalidArgument, "Cannot read an ISO directory as a file", entry.path);
+    }
+    if (offset > entry.size_bytes) {
+        return Result<std::vector<u8>>::Err(
+            ErrorCode::InvalidArgument, "ISO file read offset is beyond end of file", entry.path);
+    }
+    const u64 available = entry.size_bytes - offset;
+    const u64 requested = std::min<u64>(available, static_cast<u64>(length));
+    if (requested > std::numeric_limits<u32>::max()) {
+        return Result<std::vector<u8>>::Err(
+            ErrorCode::InvalidArgument, "ISO file range exceeds supported read size", entry.path);
+    }
+
+    std::ifstream in(iso_path, std::ios::binary);
+    if (!in) {
+        return Result<std::vector<u8>>::Err(
+            ErrorCode::IoError, "Unable to open ISO image", iso_path.string());
+    }
+    const auto layout = DetectSectorLayout(in, iso_path);
+    if (!layout.Ok()) {
+        return Result<std::vector<u8>>::Err(
+            layout.GetError().code, layout.GetError().message, iso_path.string());
+    }
+    std::vector<u8> data;
+    if (requested != 0u && !ReadUserData(in, layout.Value(), entry.extent_lba,
+                                          offset, static_cast<u32>(requested), data)) {
+        return Result<std::vector<u8>>::Err(
+            ErrorCode::IoError, "Failed reading requested ISO file range", entry.path);
+    }
+    return data;
 }
 
 SystemCnfInfo Iso9660Extractor::ParseSystemCnf(std::string_view content) {

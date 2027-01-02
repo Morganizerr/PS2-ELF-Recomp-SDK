@@ -46,6 +46,9 @@ struct FunctionInfo {
     bool from_region_start = false;
     bool from_direct_call = false;
     bool from_post_return_heuristic = false;
+    // Post-return candidates with strong padding/asset evidence are retained as
+    // boundaries but excluded from code emission by the recompiler.
+    bool suspected_embedded_data = false;
     bool is_recursive = false;
     bool has_indirect_call = false;
     bool has_jump_table_hint = false;

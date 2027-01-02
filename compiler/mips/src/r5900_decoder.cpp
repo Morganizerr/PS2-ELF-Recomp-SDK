@@ -91,6 +91,11 @@ DecodedInstruction R5900Decoder::Decode(GuestAddress pc, u32 raw) {
             case 0x19: d.opcode = Opcode::Multu; break;
             case 0x1A: d.opcode = Opcode::Div; break;
             case 0x1B: d.opcode = Opcode::Divu; break;
+            // MIPS III / R5900 64-bit multiply and divide operations.
+            case 0x1C: d.opcode = Opcode::Dmult; break;
+            case 0x1D: d.opcode = Opcode::Dmultu; break;
+            case 0x1E: d.opcode = Opcode::Ddiv; break;
+            case 0x1F: d.opcode = Opcode::Ddivu; break;
             case 0x20: d.opcode = Opcode::Add; break;
             case 0x21: d.opcode = Opcode::Addu; break;
             case 0x22: d.opcode = Opcode::Sub; break;
@@ -675,6 +680,10 @@ std::string R5900Decoder::Disassemble(const DecodedInstruction& d) {
         case Opcode::Multu:   o << "multu " << rs << ", " << rt; break;
         case Opcode::Div:     o << "div " << rs << ", " << rt; break;
         case Opcode::Divu:    o << "divu " << rs << ", " << rt; break;
+        case Opcode::Dmult:   o << "dmult " << rs << ", " << rt; break;
+        case Opcode::Dmultu:  o << "dmultu " << rs << ", " << rt; break;
+        case Opcode::Ddiv:    o << "ddiv " << rs << ", " << rt; break;
+        case Opcode::Ddivu:   o << "ddivu " << rs << ", " << rt; break;
         case Opcode::Mfhi1:   o << "mfhi1 " << rd; break;
         case Opcode::Mthi1:   o << "mthi1 " << rs; break;
         case Opcode::Mflo1:   o << "mflo1 " << rd; break;

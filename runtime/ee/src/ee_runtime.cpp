@@ -182,6 +182,72 @@ void EeRuntime::ExecDivu(u8 rs, u8 rt) noexcept {
     hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(num % denom)));
 }
 
+// Portable 64x64 -> 128 multiplication using 32-bit limbs. This avoids
+// compiler-specific __int128 extensions and builds with -Wpedantic on GCC/Clang.
+namespace {
+struct Product128 { u64 lo; u64 hi; };
+Product128 MultiplyU64(u64 a, u64 b) noexcept {
+    const u64 a0 = static_cast<u32>(a), a1 = a >> 32;
+    const u64 b0 = static_cast<u32>(b), b1 = b >> 32;
+    const u64 w0 = a0 * b0;
+    const u64 t = a1 * b0 + (w0 >> 32);
+    u64 w1 = t & 0xFFFFFFFFull;
+    const u64 w2 = t >> 32;
+    w1 += a0 * b1;
+    return Product128{(w1 << 32) | (w0 & 0xFFFFFFFFull),
+                      a1 * b1 + w2 + (w1 >> 32)};
+}
+}
+
+void EeRuntime::ExecDmult(u8 rs, u8 rt) noexcept {
+    const i64 lhs = GetGprI64(rs), rhs = GetGprI64(rt);
+    const bool negative = (lhs < 0) != (rhs < 0);
+    const u64 a = lhs < 0 ? (0ull - static_cast<u64>(lhs)) : static_cast<u64>(lhs);
+    const u64 b = rhs < 0 ? (0ull - static_cast<u64>(rhs)) : static_cast<u64>(rhs);
+    const Product128 product = MultiplyU64(a, b);
+    lo_ = product.lo;
+    hi_ = product.hi;
+    if (negative) {
+        lo_ = ~lo_ + 1ull;
+        hi_ = ~hi_ + (lo_ == 0 ? 1ull : 0ull);
+    }
+}
+
+void EeRuntime::ExecDmultu(u8 rs, u8 rt) noexcept {
+    const Product128 product = MultiplyU64(GetGprU64(rs), GetGprU64(rt));
+    lo_ = product.lo;
+    hi_ = product.hi;
+}
+
+void EeRuntime::ExecDdiv(u8 rs, u8 rt) noexcept {
+    const i64 numerator = GetGprI64(rs);
+    const i64 denominator = GetGprI64(rt);
+    if (denominator == 0) {
+        lo_ = numerator < 0 ? 1ull : 0xFFFFFFFFFFFFFFFFull;
+        hi_ = static_cast<u64>(numerator);
+        return;
+    }
+    if (numerator == std::numeric_limits<i64>::min() && denominator == -1) {
+        lo_ = static_cast<u64>(numerator);
+        hi_ = 0;
+        return;
+    }
+    lo_ = static_cast<u64>(numerator / denominator);
+    hi_ = static_cast<u64>(numerator % denominator);
+}
+
+void EeRuntime::ExecDdivu(u8 rs, u8 rt) noexcept {
+    const u64 numerator = GetGprU64(rs);
+    const u64 denominator = GetGprU64(rt);
+    if (denominator == 0) {
+        lo_ = 0xFFFFFFFFFFFFFFFFull;
+        hi_ = numerator;
+        return;
+    }
+    lo_ = numerator / denominator;
+    hi_ = numerator % denominator;
+}
+
 void EeRuntime::ExecMult1(u8 rs, u8 rt) noexcept {
     const i64 prod = static_cast<i64>(GetGprI32(rs)) * static_cast<i64>(GetGprI32(rt));
     lo1_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(prod & 0xFFFFFFFFLL)));
@@ -877,6 +943,10 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Multu:  ExecMultu(d.rs, d.rt); return true;
         case mips::Opcode::Div:    ExecDiv(d.rs, d.rt); return true;
         case mips::Opcode::Divu:   ExecDivu(d.rs, d.rt); return true;
+        case mips::Opcode::Dmult:  ExecDmult(d.rs, d.rt); return true;
+        case mips::Opcode::Dmultu: ExecDmultu(d.rs, d.rt); return true;
+        case mips::Opcode::Ddiv:   ExecDdiv(d.rs, d.rt); return true;
+        case mips::Opcode::Ddivu:  ExecDdivu(d.rs, d.rt); return true;
         case mips::Opcode::Mult1:  ExecMult1(d.rs, d.rt); return true;
         case mips::Opcode::Multu1: ExecMultu1(d.rs, d.rt); return true;
         case mips::Opcode::Div1:   ExecDiv1(d.rs, d.rt); return true;

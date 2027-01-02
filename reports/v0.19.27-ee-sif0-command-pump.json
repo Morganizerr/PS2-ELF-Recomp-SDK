@@ -1,0 +1,33 @@
+{
+  "version": "0.19.27",
+  "feature": "EE-side SIF0 command pump",
+  "implemented": [
+    "Non-destructive peek for queued IOP-to-EE SIF command packets",
+    "Wait for valid EE SIF SUBADDR and registered DMAC channel-5 handler before consuming packets",
+    "Validate packet length and command ID at byte offset 8",
+    "Copy exact upstream packet bytes into EE guest receive memory",
+    "Dispatch guest DMAC handler with channel 5 and registered argument",
+    "Save and restore EE GPRs and PC using bounded scheduler return sentinel",
+    "Resume scheduler without resetting cumulative instruction accounting",
+    "Expose SIF0 dispatch, return, and rejection counters",
+    "Clear stale queued SIF commands and counters when loading a new game"
+  ],
+  "validation": {
+    "sdk_warnings_as_errors_configure": "PASS",
+    "sdk_iop_bridge_build": "PASS",
+    "adapter_dma_and_sif_queue_smoke": "PASS",
+    "scheduler_resume_smoke": "PASS",
+    "android_native_port_syntax": "PASS",
+    "android_host_cmake_configure": "PASS",
+    "android_upstream_ps2_iop_target": "PASS",
+    "android_apk": "NOT_RUN",
+    "retail_hmstH_boot": "NOT_RUN"
+  },
+  "limitations": [
+    "SIF0 delivery is a bounded guest-handler dispatch bridge, not cycle-accurate DMAC hardware emulation",
+    "Android EE scheduler does not yet provide defensible EE cycle accounting, so IopSubsystem::runEeCycles is not called",
+    "RPC reply semantics across all command types have not been validated against retail guest traces",
+    "IOP progression and full retail boot are not established"
+  ],
+  "boot_ready": false
+}

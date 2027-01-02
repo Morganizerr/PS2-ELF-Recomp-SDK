@@ -1,0 +1,18 @@
+{
+  "version": "0.19.33",
+  "feature": "indexed ISO9660 file-range reads",
+  "validation": {
+    "sdk_configure_warnings_as_errors": "PASS",
+    "sdk_cdvd_and_iop_bridge_build": "PASS",
+    "cooked_iso_range_read": "PASS",
+    "raw_bin_range_read": "PASS",
+    "disc_session_path_lookup": "PASS",
+    "android_native_cmake_configure": "PASS",
+    "android_native_object_compilation": "PASS",
+    "googletest_suite": "NOT_RUN",
+    "full_hmsth_host_executable": "NOT_RUN",
+    "android_apk": "NOT_RUN",
+    "retail_boot": "NOT_RUN"
+  },
+  "boot_ready": false
+}

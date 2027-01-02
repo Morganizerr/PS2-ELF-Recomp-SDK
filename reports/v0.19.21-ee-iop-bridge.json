@@ -1,0 +1,32 @@
+{
+  "version": "0.19.21",
+  "date": "2027-01-02",
+  "implementation": [
+    "Concrete EeIopHostAdapter implements upstream ps2x::iop::IopHost",
+    "EE memory bridge with range validation and address aliases",
+    "IOP memory delegates to upstream IopSubsystem",
+    "bounded EE guest allocations and host file/path adapter",
+    "HMSTH native project instantiates IopSubsystem and displays diagnostics"
+  ],
+  "validation": {
+    "sdk_cmake_configure": "PASS",
+    "ps2_iop_build": "PASS",
+    "ps2sdk_ee_build": "PASS",
+    "ps2sdk_iop_bridge_build": "PASS",
+    "ee_iop_host_adapter_smoke": "PASS",
+    "upstream_ps2xIOP_tests": "5/5 PASS",
+    "hmsth_cmake_configure": "PASS",
+    "hmsth_adapter_translation_unit": "PASS",
+    "hmsth_native_port_syntax": "PASS",
+    "hmsth_full_generated_host_build": "NOT VERIFIED; interrupted by execution time limit",
+    "android_apk": "NOT RUN",
+    "retail_game_boot": "NOT VERIFIED"
+  },
+  "remaining": [
+    "EE SIF DMA channel 5/6 transport and RPC packet decoding/dispatch",
+    "EE-side SIF command queue and interrupt delivery",
+    "EE-to-IOP cycle scheduling",
+    "ISO/BIN image mounting into upstream IOP VFS",
+    "SPU2 audio and memory-card backends"
+  ]
+}

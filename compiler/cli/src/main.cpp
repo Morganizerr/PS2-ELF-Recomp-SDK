@@ -32,7 +32,7 @@
 
 namespace {
 
-constexpr std::string_view kSdkVersion = "0.19.6";
+constexpr std::string_view kSdkVersion = "0.19.19";
 
 void PrintGlobalHelp() {
     std::cout
@@ -186,6 +186,16 @@ std::string FormatRecompileJsonReport(
         << "  \"generated_region_wrappers\": " << r.function_count << ",\n"
         << "  \"generated_dispatch_registration_count\": " << r.function_count << ",\n"
         << "  \"functions_analyzed\": " << r.functions_analyzed << ",\n"
+        << "  \"excluded_data_function_count\": " << r.excluded_data_function_count << ",\n"
+        << "  \"excluded_data_functions\": [\n";
+    for (std::size_t i = 0; i < r.excluded_data_functions.size(); ++i) {
+        const auto& excluded = r.excluded_data_functions[i];
+        oss << "    {\"start_pc\":\"0x" << std::hex << excluded.start_pc
+            << "\",\"end_pc\":\"0x" << excluded.end_pc << std::dec
+            << "\",\"reason\":\"" << ps2sdk::Logger::EscapeJson(excluded.reason) << "\"}"
+            << (i + 1 < r.excluded_data_functions.size() ? "," : "") << "\n";
+    }
+    oss << "  ],\n"
         << "  \"function_start_provenance\": {\n"
         << "    \"entry_point\": " << r.function_starts_from_entry_point << ",\n"
         << "    \"region_start\": " << r.function_starts_from_region_start << ",\n"
@@ -198,7 +208,7 @@ std::string FormatRecompileJsonReport(
         << "  \"unsupported_reachable_from_function_entry\": " << statically_reachable_unsupported << ",\n"
         << "  \"unsupported_not_statically_reachable\": " << not_statically_reachable_unsupported << ",\n"
         << "  \"suspected_embedded_data_heuristic_count\": " << suspected_embedded_data << ",\n"
-        << "  \"embedded_data_heuristic_note\": \"Heuristic candidates remain unsupported and are never silently excluded from recompilation.\",\n"
+        << "  \"embedded_data_heuristic_note\": \"Post-return candidates with padding or unsupported-word evidence are separately listed as excluded data candidates; indirect-only code remains a residual risk.\",\n"
         << "  \"confirmed_unsupported\": " << r.confirmed_unsupported << ",\n"
         << "  \"probable_unsupported\": " << r.probable_unsupported << ",\n"
         << "  \"unknown_unsupported\": " << r.unknown_unsupported << ",\n"

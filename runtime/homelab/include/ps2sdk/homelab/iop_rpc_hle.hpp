@@ -7,6 +7,7 @@
 #include "ps2sdk/types.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -60,6 +61,18 @@ struct IopRpcCallResult {
     std::string summary;
 };
 
+struct IopRpcBackendResult {
+    bool handled = false;
+    bool completion_ready = false;
+    u32 result_address = 0;
+    std::string summary;
+    // Preserve the upstream distinction between ordinary completion and
+    // NOWAIT completion. A handled RPC is not automatically a completion.
+    bool signal_completion = false;
+    bool signal_nowait_completion = false;
+};
+
+
 // Lightweight, honest IOP RPC HLE router for PS2-ELF-Recomp-SDK Homebrew Lab.
 // When DiscSession + IopRuntime + IrxLoader are attached, LOADFILE resolves real
 // IRX modules from the open ISO/BIN image, maps SHF_ALLOC sections into 2 MiB IOP
@@ -72,7 +85,18 @@ public:
 
     IopRpcHle() { Reset(); }
 
+    using ModuleLoadCallback = std::function<bool(std::string_view, std::span<const u8>, u32*, std::string*)>;
+    using RpcBindCallback = std::function<bool(u32)>;
+    using RpcDispatchCallback = std::function<IopRpcBackendResult(
+        u32, u32, u32, u32, u32, u32, u32, u32, u32, u32)>;
+
     void AttachDiscSession(DiscSession* disc) noexcept { disc_ = disc; }
+    void SetModuleLoadCallback(ModuleLoadCallback callback) { module_load_callback_ = std::move(callback); }
+    void SetRpcBindCallback(RpcBindCallback callback) { rpc_bind_callback_ = std::move(callback); }
+    void SetRpcDispatchCallback(RpcDispatchCallback callback) { rpc_dispatch_callback_ = std::move(callback); }
+    [[nodiscard]] bool HasModuleLoadBackend() const noexcept {
+        return static_cast<bool>(module_load_callback_) || (iop_ != nullptr && irx_loader_ != nullptr);
+    }
     void AttachIopLoader(iop::IopRuntime* iop, iop::IrxLoader* loader) noexcept {
         iop_ = iop;
         irx_loader_ = loader;
@@ -103,8 +127,8 @@ public:
             if (error != nullptr) *error = "No open ISO/BIN disc session attached";
             return false;
         }
-        if (iop_ == nullptr || irx_loader_ == nullptr) {
-            if (error != nullptr) *error = "No IOP runtime / IRX loader attached";
+        if (!module_load_callback_ && (iop_ == nullptr || irx_loader_ == nullptr)) {
+            if (error != nullptr) *error = "No IOP module loader callback or SDK IOP runtime / IRX loader attached";
             return false;
         }
         std::vector<u8> irx_bytes;
@@ -120,8 +144,27 @@ public:
                          u32* out_mod_id = nullptr,
                          iop::IrxModuleRecord* out_record = nullptr,
                          std::string* error = nullptr) {
+        if (module_load_callback_) {
+            u32 module_id = 0u;
+            std::string callback_error;
+            if (!module_load_callback_(name, irx_bytes, &module_id, &callback_error)) {
+                if (error != nullptr) *error = callback_error.empty()
+                    ? "Attached IOP module loader rejected the IRX image" : callback_error;
+                return false;
+            }
+            ++loaded_module_count_;
+            if (out_mod_id != nullptr) *out_mod_id = module_id;
+            if (out_record != nullptr) {
+                *out_record = iop::IrxModuleRecord{};
+                out_record->name = std::string(name);
+            }
+            last_summary_ = "LOADFILE OK " + std::string(name) +
+                            " upstream_module_id=" + std::to_string(module_id);
+            if (error != nullptr) error->clear();
+            return true;
+        }
         if (iop_ == nullptr || irx_loader_ == nullptr) {
-            if (error != nullptr) *error = "No IOP runtime / IRX loader attached";
+            if (error != nullptr) *error = "No IOP module loader callback or SDK IOP runtime / IRX loader attached";
             return false;
         }
         iop::IrxModuleRecord rec;
@@ -145,6 +188,20 @@ public:
         const u32 cli_phys = cli & 0x01FFFFFFu;
         if (cli_phys + 0x28u > kDefaultEeRamSize) return res;
 
+        if (rpc_bind_callback_ && sid != kSidLoadFile && !rpc_bind_callback_(sid)) {
+            ee.Write32(cli + 0x24u, 0u);
+            res.sema_to_signal = ee.Read32(cli + 0x08u);
+            res.handled = true;
+            res.supported = false;
+            ++bind_count_;
+            last_sid_ = sid;
+            last_fno_ = 0u;
+            last_summary_ = std::string("BIND rejected by upstream IOP: ") + LookupSifSidName(sid) +
+                            "(0x" + ToHex(sid) + ")";
+            res.summary = " -> BIND_REJECTED(upstream IOP has no service)";
+            return res;
+        }
+
         const u32 srv_handle = 0x80010000u | (sid & 0xFFFFu);
         server_to_sid_[srv_handle] = sid;
         ee.Write32(cli + 0x24u, srv_handle);
@@ -167,11 +224,13 @@ public:
         // SifRpcCallPkt layout (after 16-byte SifCmdHeader):
         // +0x10 rec_id, +0x14 pkt_addr, +0x18 rpc_id, +0x1C client,
         // +0x20 rpc_number, +0x24 send_size, +0x28 receive, +0x2C rsize, +0x30 rmode, +0x34 server
+        const u32 rec_id = ee.Read32(d_src + 0x10u);
         const u32 cli = ee.Read32(d_src + 0x1Cu);
         const u32 fno = ee.Read32(d_src + 0x20u);
         const u32 send_size = ee.Read32(d_src + 0x24u);
         const u32 recv = ee.Read32(d_src + 0x28u);
         const u32 rsize = ee.Read32(d_src + 0x2Cu);
+        const u32 rmode = ee.Read32(d_src + 0x30u);
         const u32 srv = ee.Read32(d_src + 0x34u);
 
         u32 sid = 0u;
@@ -179,6 +238,28 @@ public:
             sid = it->second;
         }
         const bool valid_recv = (recv != 0u && (recv & 3u) == 0u && (recv & 0x01FFFFFFu) + 4u <= kDefaultEeRamSize);
+
+        // A valid LOADFILE RPC must always complete its transport transaction,
+        // even when the disc/backend/path/module is unavailable. Returning
+        // handled=false here leaves the EE client blocked on its completion
+        // semaphore forever. Report the operation error in the receive buffer
+        // while distinguishing it from a successfully loaded module.
+        const auto finish_loadfile_error = [&](const std::string& reason) {
+            if (valid_recv && rsize >= 4u) ee.Write32(recv, 0xFFFFFFFFu);
+            if (cli != 0u && (cli & 3u) == 0u &&
+                (cli & 0x01FFFFFFu) + 0x10u <= kDefaultEeRamSize) {
+                res.sema_to_signal = ee.Read32(cli + 0x08u);
+            }
+            res.handled = true;
+            res.supported = false;
+            ++call_count_;
+            ++unsupported_call_count_;
+            last_sid_ = sid;
+            last_fno_ = fno;
+            last_summary_ = "LOADFILE ERROR fno=0x" + ToHex(fno) + " (" + reason + ")";
+            res.summary = " -> LOADFILE_ERROR(" + reason + ")";
+            return res;
+        };
 
         // LOADFILE: use real DiscSession + IopRuntime + IrxLoader when attached.
         // Never fabricate a module ID when backends are absent or loading fails.
@@ -202,14 +283,8 @@ public:
                 res.summary = " -> CALL_OK(LOADFILE, fno=0xff handshake)";
                 return res;
             }
-            if (disc_ == nullptr || !disc_->IsOpen() || iop_ == nullptr || irx_loader_ == nullptr) {
-                ++unsupported_call_count_;
-                last_sid_ = sid;
-                last_fno_ = fno;
-                last_summary_ = std::string("UNSUPPORTED CALL LOADFILE fno=0x") + ToHex(fno) +
-                                " (no disc session / IOP loader attached)";
-                res.summary = " -> CALL_UNSUPPORTED(LOADFILE; no disc/IOP attached)";
-                return res;
+            if (disc_ == nullptr || !disc_->IsOpen() || !HasModuleLoadBackend()) {
+                return finish_loadfile_error("no disc session / IOP module loader attached");
             }
             ++loadfile_request_count_;
             last_loadfile_path_.clear();
@@ -238,28 +313,14 @@ public:
             if (mod_path.empty()) {
                 ++loadfile_failure_count_;
                 last_loadfile_error_ = "empty or invalid module path payload";
-                ++unsupported_call_count_;
-                last_sid_ = sid;
-                last_fno_ = fno;
-                last_summary_ = std::string("UNSUPPORTED CALL LOADFILE fno=0x") + ToHex(fno) +
-                                " (empty module path payload)";
-                res.summary = " -> CALL_UNSUPPORTED(LOADFILE; empty path)";
-                return res;
+                return finish_loadfile_error(last_loadfile_error_);
             }
             u32 mod_id = 0u;
             std::string load_err;
             if (!LoadModuleFromDisc(mod_path, &mod_id, nullptr, &load_err)) {
                 ++loadfile_failure_count_;
                 last_loadfile_error_ = load_err;
-                ++unsupported_call_count_;
-                if (valid_recv && rsize >= 4u) {
-                    ee.Write32(recv + 0x00u, 0xFFFFFFFFu);  // honest error status
-                }
-                last_sid_ = sid;
-                last_fno_ = fno;
-                last_summary_ = "LOADFILE FAIL " + mod_path + " (" + load_err + ")";
-                res.summary = " -> LOAD_FAIL(" + mod_path + ")";
-                return res;
+                return finish_loadfile_error(mod_path + ": " + load_err);
             }
             if (valid_recv && rsize >= 4u) {
                 ee.Write32(recv + 0x00u, mod_id);
@@ -279,6 +340,35 @@ public:
             last_summary_ = "LOADFILE OK " + mod_path + " id=" + std::to_string(mod_id);
             res.summary = " -> LOAD_OK(id=" + std::to_string(mod_id) + ")";
             return res;
+        }
+
+
+        if (rpc_dispatch_callback_ && sid != 0u && srv != 0u) {
+            const u32 send_address = (ext_send_buf != 0u && ext_send_size != 0u)
+                ? ext_send_buf : d_src + 0x40u;
+            const u32 effective_send_size = (ext_send_buf != 0u && ext_send_size != 0u)
+                ? ext_send_size : send_size;
+            const auto backend = rpc_dispatch_callback_(
+                sid, fno, cli, srv, send_address, effective_send_size, recv, rsize,
+                rmode, rec_id);
+            if (backend.handled) {
+                const bool completion_requested = backend.completion_ready &&
+                    (backend.signal_completion || backend.signal_nowait_completion);
+                if (completion_requested && cli != 0u && (cli & 3u) == 0u &&
+                    (cli & 0x01FFFFFFu) + 0x10u <= kDefaultEeRamSize) {
+                    res.sema_to_signal = ee.Read32(cli + 0x08u);
+                }
+                res.handled = true;
+                res.supported = true;
+                ++call_count_;
+                last_sid_ = sid;
+                last_fno_ = fno;
+                last_summary_ = backend.summary.empty()
+                    ? (std::string("UPSTREAM RPC ") + LookupSifSidName(sid) +
+                       " fno=0x" + ToHex(fno)) : backend.summary;
+                res.summary = " -> UPSTREAM_RPC_OK(" + std::string(LookupSifSidName(sid)) + ")";
+                return res;
+            }
         }
 
         const bool known_stub = sid == kSidIopHeap || sid == kSidCdInit ||
@@ -347,6 +437,9 @@ private:
     DiscSession* disc_ = nullptr;
     iop::IopRuntime* iop_ = nullptr;
     iop::IrxLoader* irx_loader_ = nullptr;
+    ModuleLoadCallback module_load_callback_;
+    RpcBindCallback rpc_bind_callback_;
+    RpcDispatchCallback rpc_dispatch_callback_;
     std::unordered_map<u32, u32> server_to_sid_;
     u32 iop_heap_cursor_ = kIopHeapBase;
     u64 bind_count_ = 0;

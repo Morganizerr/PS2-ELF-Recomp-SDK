@@ -1,0 +1,14 @@
+{
+  "version": "0.19.26",
+  "feature": "upstream_iop_loadfile_callback",
+  "implemented": true,
+  "android_loadfile_backend": "ps2xIOP::IopSubsystem::loadModuleBuffer",
+  "staging_memory": "upstream IOP RAM; temporary allocation released after load attempt",
+  "sdk_irx_loader_fallback": true,
+  "sif0_guest_interrupt_delivery": false,
+  "rpc_completion_fully_wired": false,
+  "full_iop_vfs": false,
+  "ee_iop_cycle_scheduling": false,
+  "android_apk_tested": false,
+  "retail_boot_tested": false
+}

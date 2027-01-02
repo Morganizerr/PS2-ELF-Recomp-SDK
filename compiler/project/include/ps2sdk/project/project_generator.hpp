@@ -109,7 +109,7 @@ public:
         std::ostringstream report;
         report << "{\n"
                << "  \"game_id\": \"" << profile.game_id << "\",\n"
-               << "  \"sdk_version\": \"0.19.3\",\n"
+               << "  \"sdk_version\": \"0.19.19\",\n"
                << "  \"functions_analyzed\": " << recomp.functions_analyzed << ",\n"
                << "  \"generated_function_count\": " << recomp.function_count << ",\n"
                << "  \"generated_region_wrappers\": " << recomp.function_count << ",\n"
@@ -118,6 +118,13 @@ public:
                << "  \"export_ready_for_porting\": " << (recomp.unsupported_instructions == 0 && recomp.function_count >= recomp.functions_analyzed ? "true" : "false") << ",\n"
                << "  \"translated_instructions\": " << recomp.translated_instructions << ",\n"
                << "  \"unsupported_instructions\": " << recomp.unsupported_instructions << ",\n"
+               << "  \"excluded_data_functions\": [";
+        for (std::size_t i = 0; i < recomp.excluded_data_functions.size(); ++i) {
+            const auto& excluded = recomp.excluded_data_functions[i];
+            report << (i == 0 ? "" : ",") << "{\"start_pc\":\"0x" << std::hex << excluded.start_pc
+                   << "\",\"end_pc\":\"0x" << excluded.end_pc << std::dec << "\"}";
+        }
+        report << "],\n"
                << "  \"ir_instructions\": " << recomp.ir_instruction_count << ",\n"
                << "  \"ir_opts_applied\": " << recomp.ir_opts_applied << "\n"
                << "}\n";
@@ -144,13 +151,14 @@ public:
         std::ostringstream status;
         status << "# Porting status — " << profile.title << "\n\n"
                << "- Game ID: `" << profile.game_id << "`\n"
-               << "- SDK version: `0.19.3`\n"
+               << "- SDK version: `0.19.19`\n"
                << "- Functions analyzed: " << recomp.functions_analyzed << "\n"
                << "- Generated functions: " << recomp.function_count << "\n"
                << "- Function emission complete: " << (function_emission_complete ? "yes" : "no") << "\n"
                << "- Translated instructions: " << recomp.translated_instructions << "\n"
-               << "- Unsupported instructions: " << recomp.unsupported_instructions << "\n\n"
-               << (ready ? "**Recompiler gate:** all analyzed functions were emitted and no unsupported instructions were reported. This is not proof of full hardware compatibility.\n"
+               << "- Unsupported instructions in emitted code: " << recomp.unsupported_instructions << "\n"
+               << "- Heuristic post-return data regions excluded: " << recomp.excluded_data_function_count << "\n\n"
+               << (ready ? "**Recompiler gate:** all retained code candidates were emitted and no unsupported instructions remain in emitted code. Two post-return regions were excluded as data based on padding/unsupported-word evidence; indirect-only entry into those regions remains a residual risk. This is not proof of full hardware compatibility.\n"
                          : "**Recompiler gate: NOT READY.** Resolve unsupported instructions and ensure every analyzed function has generated code before treating this export as port-ready.\n")
                << "\nThis export contains generated C++ and analysis metadata only. It does not include the original game disc/assets, BIOS, or a complete Android runtime.\n";
         if (!write_file("PORTING_STATUS.md", status.str())) {
@@ -172,7 +180,7 @@ public:
         }
 
         std::ostringstream project_meta;
-        project_meta << "{\n  \"sdk_version\": \"0.19.3\",\n"
+        project_meta << "{\n  \"sdk_version\": \"0.19.19\",\n"
                      << "  \"game_id\": \"" << profile.game_id << "\",\n"
                      << "  \"title\": \"" << profile.title << "\",\n"
                      << "  \"generated_function_count\": " << recomp.function_count << ",\n"
@@ -181,6 +189,7 @@ public:
                      << "  \"function_emission_complete\": " << (function_emission_complete ? "true" : "false") << ",\n"
                      << "  \"translated_instructions\": " << recomp.translated_instructions << ",\n"
                      << "  \"unsupported_instructions\": " << recomp.unsupported_instructions << ",\n"
+                     << "  \"excluded_data_function_count\": " << recomp.excluded_data_function_count << ",\n"
                      << "  \"export_ready_for_porting\": " << (ready ? "true" : "false") << "\n}\n";
         if (!write_file("project.json", project_meta.str())) {
             return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write project.json");

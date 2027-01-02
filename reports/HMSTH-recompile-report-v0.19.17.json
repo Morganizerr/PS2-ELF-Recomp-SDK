@@ -1,0 +1,43 @@
+{
+  "sdk_version": "0.19.17",
+  "source": "/mnt/data/Harvest Moon - Save the Homeland(1).bin",
+  "generated_function_count": 4087,
+  "generated_region_count": 4087,
+  "generated_region_wrappers": 4087,
+  "generated_dispatch_registration_count": 4087,
+  "functions_analyzed": 4087,
+  "excluded_data_function_count": 2,
+  "excluded_data_functions": [
+    {"start_pc":"0x224724","end_pc":"0x2251b0","reason":"post_return_candidate_without_stack_frame_and_with_padding_or_unsupported_word_evidence"},
+    {"start_pc":"0x2251b0","end_pc":"0x267600","reason":"post_return_candidate_without_stack_frame_and_with_padding_or_unsupported_word_evidence"}
+  ],
+  "function_start_provenance": {
+    "entry_point": 1,
+    "region_start": 1,
+    "direct_call_target": 2108,
+    "post_return_heuristic": 2600,
+    "symbol": 0
+  },
+  "translated_instructions": 299465,
+  "unsupported_instructions": 0,
+  "unsupported_reachable_from_function_entry": 0,
+  "unsupported_not_statically_reachable": 0,
+  "suspected_embedded_data_heuristic_count": 0,
+  "embedded_data_heuristic_note": "Post-return candidates with padding or unsupported-word evidence are separately listed as excluded data candidates; indirect-only code remains a residual risk.",
+  "confirmed_unsupported": 0,
+  "probable_unsupported": 0,
+  "unknown_unsupported": 0,
+  "function_emission_complete": true,
+  "export_ready_for_porting": true,
+  "unsupported_analysis_note": "Reachability is based on statically known CFG edges; unreachable entries are not automatically classified as data. Executable-section membership does not prove every 32-bit word is an instruction.",
+  "unsupported_opcode_summary": [
+  ],
+  "unsupported_category_summary": [
+  ],
+  "unsupported_subopcode_summary": [
+  ],
+  "raw_encoding_frequency_summary": [
+  ],
+  "unsupported": [
+  ]
+}

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(PS2ELFRecompSDK
-    VERSION 0.19.6
+    VERSION 0.19.35
     DESCRIPTION "Open-source PlayStation 2 static recompilation SDK targeting Android ARM64"
     LANGUAGES CXX
 )
@@ -43,8 +43,27 @@ add_subdirectory(compiler/analysis)
 add_subdirectory(compiler/ir)
 add_subdirectory(compiler/recompiler)
 
+# Upstream IOP subsystem (CPU, module loader, kernel imports, SIF/RPC, CDVD,
+# DMAC-facing services and SPU2 support). Keep tests disabled here; the SDK's
+# top-level test harness owns test orchestration.
+set(PS2X_IOP_BUILD_TESTS OFF CACHE BOOL "Build upstream IOP tests" FORCE)
+add_subdirectory(third_party/upstream/ps2recomp/ps2xIOP EXCLUDE_FROM_ALL)
+
 # Runtime modules
 add_subdirectory(runtime/ee)
+target_link_libraries(ps2sdk_ee PUBLIC ps2_iop)
+
+# Concrete EE <-> upstream ps2xIOP host adapter. This is separate from the
+# upstream PS2Runtime runner, whose renderer/audio/platform dependencies are
+# not part of the Android-native port.
+add_library(ps2sdk_iop_bridge STATIC
+    runtime/iop/src/ee_iop_host_adapter.cpp
+)
+target_include_directories(ps2sdk_iop_bridge PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/iop/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/upstream/ps2recomp/ps2xIOP/include
+)
+target_link_libraries(ps2sdk_iop_bridge PUBLIC ps2sdk_ee ps2_iop ps2sdk_warnings)
 
 add_library(ps2sdk_vu STATIC
     runtime/vu0/src/vector_unit.cpp

@@ -231,8 +231,15 @@ public:
         return true;
     }
 
-    // R3000A-compatible subset interpreter step. Returns false on unsupported opcode.
+    // R3000A-compatible subset interpreter step. Returns false without changing
+    // architectural state when the fetch/addressing mode or opcode is unsupported.
     bool StepInstruction() noexcept {
+        // Read32 intentionally returns zero for invalid addresses, but zero is a
+        // valid MIPS NOP. Validate the fetch separately so unmapped memory cannot
+        // silently execute as an endless stream of NOPs.
+        std::size_t fetch_offset = 0;
+        if ((pc_ & 3u) != 0u || !TranslateRamAddress(pc_, 4u, &fetch_offset))
+            return false;
         const u32 raw = Read32(pc_);
         const u32 next_pc = pc_ + 4;
         const u8 op = static_cast<u8>((raw >> 26) & 0x3Fu);
@@ -249,6 +256,13 @@ public:
         // after the current instruction (the delay slot) has executed.
         const bool executing_delay_slot = branch_pending_;
         const u32 delayed_target = branch_target_;
+        const bool old_branch_pending = branch_pending_;
+        const u32 old_branch_target = branch_target_;
+        // The subset currently implements aligned LW/SW only. Reject an
+        // unaligned access instead of silently reading zero or dropping a write.
+        if ((op == 0x23u || op == 0x2Bu) &&
+            (((GetGpr(rs) + static_cast<u32>(simm)) & 3u) != 0u))
+            return false;
         branch_pending_ = false;
         u32 target_pc = next_pc;
         bool ok = true;
@@ -297,11 +311,18 @@ public:
             }
         }
 
+        if (!ok) {
+            // Unsupported instructions must be retryable after the caller installs
+            // a handler; in particular, preserve a pending branch and its delay slot.
+            branch_pending_ = old_branch_pending;
+            branch_target_ = old_branch_target;
+            return false;
+        }
         if (executing_delay_slot) target_pc = delayed_target;
         pc_ = target_pc;
         timers_.Tick(1);
         ++steps_executed_;
-        return ok;
+        return true;
     }
 
     std::size_t RunSteps(std::size_t max_steps, u32 sentinel_ra = 0xFFFFFFFCu) noexcept {

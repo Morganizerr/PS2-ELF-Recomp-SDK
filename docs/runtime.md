@@ -11,3 +11,14 @@
 | **GS** | Partially Implemented | Register state, RGBA32 framebuffer, point/sprite/triangle software rasterization, `TRXDIR` upload count |
 | **SPU2** | Partially Implemented | 2x24 voice state, 2 MB RAM R/W, stereo silence mixer (`MixSamples`). ADPCM decode planned |
 | **CDVD** | Implemented (ISO9660) | Streaming directory walk and `SYSTEM.CNF` `BOOT2` extraction |
+
+## EE execution session (v0.19.13 work-in-progress)
+
+`ps2sdk/ee/ee_execution_session.hpp` connects the validated `LoadElfImage`
+path to the persistent `EeScheduler`. `EeExecutionSession::BootElf` resets EE
+state, validates and loads PT_LOAD/BSS segments, and starts execution at the
+ELF entry point. `RunFrame` executes a caller-supplied instruction budget and
+preserves EE PC/branch state between calls. This provides a repeatable ELF
+execution harness, not a complete PS2 boot environment: it does not initialize
+IOP/IRX, SIF, DMAC, VIF/GIF/GS, VU microprograms, CDVD protocol state, or SPU2.
+A title that reaches a missing device path may still trap or stall.

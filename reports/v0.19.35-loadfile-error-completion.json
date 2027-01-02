@@ -1,0 +1,26 @@
+{
+  "version": "0.19.35",
+  "title": "LOADFILE failure completion",
+  "changes": [
+    "Valid LOADFILE RPC failures now complete the EE transaction instead of leaving the client blocked.",
+    "A valid receive buffer receives 0xFFFFFFFF and the EE client completion semaphore is propagated.",
+    "Transport completion is reported separately from successful module loading (handled=true, supported=false).",
+    "SDK and Android vendored IopRpcHle header and regression test are synchronized."
+  ],
+  "validation": {
+    "sdk_cmake_warnings_as_errors_configure": "PASS",
+    "sdk_iop_bridge_build": "PASS",
+    "upstream_iop_ee_cdvd_dependencies_build": "PASS",
+    "rpc_dispatch_regression": "PASS",
+    "android_native_port_syntax_compile": "PASS",
+    "android_apk": "NOT_RUN",
+    "retail_hmstH_boot": "NOT_RUN"
+  },
+  "limitations": [
+    "Asynchronous guest RPC callback lifecycle is incomplete.",
+    "Cycle-accurate EE/IOP scheduling is incomplete.",
+    "Full retail FILEIO/CDVD RPC coverage is incomplete.",
+    "GS/VIF/VU/SPU2 startup is incomplete.",
+    "No retail boot or gameplay claim is made."
+  ]
+}

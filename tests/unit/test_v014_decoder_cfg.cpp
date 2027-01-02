@@ -128,7 +128,10 @@ TEST(FunctionAnalyzerV019Test, PreservesMultipleCandidateStartProvenanceSources)
     code.push_back(mips::R5900Decoder::Decode(0x00100004u, 0x00000000u)); // delay slot
     code.push_back(mips::R5900Decoder::Decode(0x00100008u, 0x03E00008u)); // JR $ra
     code.push_back(mips::R5900Decoder::Decode(0x0010000Cu, 0x00000000u)); // delay slot
-    code.push_back(mips::R5900Decoder::Decode(0x00100010u, 0x24080001u)); // post-return candidate
+    code.push_back(mips::R5900Decoder::Decode(0x00100010u, 0x27BDFFF0u)); // stack frame
+    code.push_back(mips::R5900Decoder::Decode(0x00100014u, 0xAFBF0000u)); // save ra
+    code.push_back(mips::R5900Decoder::Decode(0x00100018u, 0x24080001u)); // body
+    code.push_back(mips::R5900Decoder::Decode(0x0010001Cu, 0x25080001u)); // body
     code.push_back(mips::R5900Decoder::Decode(0x00100400u, 0x03E00008u)); // callee entry
     code.push_back(mips::R5900Decoder::Decode(0x00100404u, 0x00000000u)); // delay slot
 
@@ -148,4 +151,48 @@ TEST(FunctionAnalyzerV019Test, PreservesMultipleCandidateStartProvenanceSources)
     EXPECT_TRUE(entry->from_region_start);
     EXPECT_TRUE(post_return->from_post_return_heuristic);
     EXPECT_TRUE(callee->from_direct_call);
+}
+
+TEST(FunctionAnalyzerV0199Test, DoesNotExcludeTinyPostReturnLeafFunction) {
+    std::vector<mips::DecodedInstruction> code;
+    code.push_back(mips::R5900Decoder::Decode(0x00100000u, 0x03E00008u)); // JR $ra
+    code.push_back(mips::R5900Decoder::Decode(0x00100004u, 0x00000000u)); // delay slot
+    code.push_back(mips::R5900Decoder::Decode(0x00100008u, 0x24080001u)); // candidate body
+    code.push_back(mips::R5900Decoder::Decode(0x0010000Cu, 0x24090002u)); // candidate body
+    code.push_back(mips::R5900Decoder::Decode(0x00100010u, 0x240A0003u)); // candidate body
+    code.push_back(mips::R5900Decoder::Decode(0x00100014u, 0x01EED0BEu)); // data-like word
+    code.push_back(mips::R5900Decoder::Decode(0x00100018u, 0x01EEDC8Bu)); // data-like word
+    for (GuestAddress pc = 0x0010001Cu; pc < 0x00100080u; pc += 4u) {
+        code.push_back(mips::R5900Decoder::Decode(pc, 0x00000000u));
+    }
+    code.push_back(mips::R5900Decoder::Decode(0x00100080u, 0x03E00008u));
+    const auto db = analysis::FunctionAnalyzer::Analyze(
+        0x00100000u, code, {{0x00100080u, "next_symbol"}});
+    const auto candidate = std::find_if(db.functions.begin(), db.functions.end(),
+        [](const auto& fn) { return fn.start_pc == 0x00100008u; });
+    ASSERT_NE(candidate, db.functions.end());
+    EXPECT_FALSE(candidate->suspected_embedded_data);
+    EXPECT_TRUE(candidate->from_post_return_heuristic);
+}
+
+TEST(FunctionAnalyzerV0199Test, MarksLongPostReturnDataCandidateForExclusion) {
+    std::vector<mips::DecodedInstruction> code;
+    code.push_back(mips::R5900Decoder::Decode(0x00100000u, 0x03E00008u)); // JR $ra
+    code.push_back(mips::R5900Decoder::Decode(0x00100004u, 0x00000000u)); // delay slot
+    code.push_back(mips::R5900Decoder::Decode(0x00100008u, 0x24080001u)); // candidate sequence
+    code.push_back(mips::R5900Decoder::Decode(0x0010000Cu, 0x24090002u));
+    code.push_back(mips::R5900Decoder::Decode(0x00100010u, 0x240A0003u));
+    code.push_back(mips::R5900Decoder::Decode(0x00100014u, 0x01EED0BEu)); // data-like words
+    code.push_back(mips::R5900Decoder::Decode(0x00100018u, 0x01EEDC8Bu));
+    for (GuestAddress pc = 0x0010001Cu; pc < 0x00100200u; pc += 4u) {
+        code.push_back(mips::R5900Decoder::Decode(pc, 0x00000000u));
+    }
+    code.push_back(mips::R5900Decoder::Decode(0x00100200u, 0x03E00008u));
+    const auto db = analysis::FunctionAnalyzer::Analyze(
+        0x00100000u, code, {{0x00100200u, "next_symbol"}});
+    const auto candidate = std::find_if(db.functions.begin(), db.functions.end(),
+        [](const auto& fn) { return fn.start_pc == 0x00100008u; });
+    ASSERT_NE(candidate, db.functions.end());
+    EXPECT_TRUE(candidate->suspected_embedded_data);
+    EXPECT_TRUE(candidate->from_post_return_heuristic);
 }

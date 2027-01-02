@@ -1,0 +1,24 @@
+{
+  "version": "0.19.28",
+  "change": "Android SIF DMA syscall callback now uses EeIopHostAdapter::TransferSifDma and upstream BeforeCopy/AfterCopy service notifications",
+  "validation": {
+    "sdk_cmake_warnings_as_errors": "PASS",
+    "sdk_iop_bridge_build": "PASS",
+    "adapter_smoke_bidirectional_dma_and_queue": "PASS",
+    "android_native_cmake_configure": "PASS",
+    "full_host_native_build": "PASS",
+    "generated_registry": "PASS: 4087/4087",
+    "host_scheduler_and_elf_loader_smoke": "PASS",
+    "android_native_port_jni_syntax": "PASS",
+    "android_apk_build": "NOT_RUN",
+    "retail_hmsth_boot": "NOT_RUN"
+  },
+  "boot_ready": false,
+  "remaining": [
+    "complete upstream SIF RPC transaction/reply integration",
+    "guest-visible SIF0 completion and semaphore/interrupt ordering validation",
+    "defensible EE-to-IOP cycle scheduling",
+    "retail-compatible IOP CDVD/FILEIO service integration",
+    "SPU2, memory-card, VIF/GIF/GS and renderer integration"
+  ]
+}
