@@ -48,7 +48,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.16.5).
+ * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.19.3).
  * Neutral matte-charcoal desktop chrome inspired by Visual Studio / Windows 11 Dark.
  * Zero colored UI accents on chrome; color is reserved exclusively for syntax highlighting
  * inside code panes. Includes real dropdown PopupMenus, one-tap Copy buttons,
@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectSlug: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.16.5"
+    private var sdkVer: String = "0.19.3"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
@@ -1569,22 +1569,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extractGeneratedRegions(cppSource: String): List<GeneratedRegion> {
+        // Current recompiler output emits one callable function per guest entry
+        // using [[maybe_unused]] on the EeRuntime parameter. Older exports used
+        // region_* wrappers; accept both forms for backward compatibility.
         val pattern = Regex(
-            "(?m)^void\\s+(region_[0-9a-fA-F]+)\\s*\\(ps2sdk::ee::EeRuntime&\\s*ee\\)\\s*\\{"
+            "(?m)^void\\s+(?!RegisterGeneratedFunctions\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*(?:\\[\\[maybe_unused\\]\\]\\s*)?ps2sdk::ee::EeRuntime&\\s+ee\\s*\\)\\s*\\{"
         )
         val matches = pattern.findAll(cppSource).toList()
         if (matches.isEmpty()) {
-            throw IllegalStateException("The recompiler output contains no region_* functions; ZIP export was stopped.")
+            throw IllegalStateException("The recompiler output contains no callable guest functions; ZIP export was stopped.")
         }
-        val namespaceEnd = Regex("(?m)^\\}\\s*//\\s*namespace ps2_game\\s*$")
+        val namespaceEnd = Regex("(?m)^}\\s*//\\s*namespace ps2_game\\s*$")
             .findAll(cppSource).lastOrNull()?.range?.first ?: cppSource.length
+        val registryStart = Regex("(?m)^inline void RegisterGeneratedFunctions\\s*\\(")
+            .find(cppSource)?.range?.first ?: namespaceEnd
         return matches.mapIndexed { index, match ->
-            val end = if (index + 1 < matches.size) matches[index + 1].range.first else namespaceEnd
+            val nextFunction = if (index + 1 < matches.size) matches[index + 1].range.first else namespaceEnd
+            val end = minOf(nextFunction, registryStart, namespaceEnd)
             val body = cppSource.substring(match.range.first, end).trim()
             if (!body.endsWith("}")) {
-                throw IllegalStateException("Generated region ${match.groupValues[1]} has an incomplete function body.")
+                throw IllegalStateException("Generated guest function ${match.groupValues[1]} has an incomplete body.")
             }
             GeneratedRegion(match.groupValues[1], body)
+        }
+    }
+
+    private fun extractGeneratedRegistry(cppSource: String): String {
+        val registrations = Regex(
+            "(?m)^\\s*ee\\.RegisterFunction\\((0x[0-9a-fA-F]+),\\s*([A-Za-z_][A-Za-z0-9_]*)\\);\\s*$"
+        ).findAll(cppSource).toList()
+        if (registrations.isEmpty()) {
+            throw IllegalStateException("The generated source has no EeRuntime function registration table; ZIP export was stopped.")
+        }
+        return buildString {
+            append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n")
+            append("#include \"regions.hpp\"\n\n")
+            append("namespace ps2_game {\n")
+            append("void RegisterGeneratedFunctions(ps2sdk::ee::EeRuntime& ee) {\n")
+            registrations.forEach { match ->
+                append("  ee.RegisterFunction(${match.groupValues[1]}, ${match.groupValues[2]});\n")
+            }
+            append("}\n}  // namespace ps2_game\n")
         }
     }
 
@@ -1593,6 +1618,7 @@ class MainActivity : AppCompatActivity() {
         val title = pendingProjectTitle.ifBlank { selectedGameTitle.ifBlank { slug } }
         val elfName = pendingProjectBootElfName.ifBlank { selectedBootElfName.ifBlank { "demo_cleanroom.elf" } }
         val regions = extractGeneratedRegions(cppSource)
+        val generatedRegistry = extractGeneratedRegistry(cppSource)
         val translated = Regex("Translated:\\s*(\\d+)").find(trapsReport)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val unsupported = Regex("Unsupported:\\s*(\\d+)").find(trapsReport)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         val gameId = slug.uppercase().replace(Regex("[^A-Z0-9_]+"), "_").trim('_').ifBlank { "PS2_GAME" }
@@ -1641,9 +1667,11 @@ class MainActivity : AppCompatActivity() {
                     append("#include \"ps2sdk/ee/ee_runtime.hpp\"\n\n")
                     append("namespace ps2_game {\n")
                     regions.forEach { append("void ${it.name}(ps2sdk::ee::EeRuntime& ee);\n") }
+                    append("void RegisterGeneratedFunctions(ps2sdk::ee::EeRuntime& ee);\n")
                     append("}  // namespace ps2_game\n")
                 }
                 putText("app/src/main/cpp/generated/include/regions.hpp", declarations)
+                putText("app/src/main/cpp/generated/registry.cpp", generatedRegistry)
 
                 val configHeader = buildString {
                     append("#pragma once\n#include <cstddef>\n#include <cstdint>\n\n")

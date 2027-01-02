@@ -76,6 +76,8 @@ struct IntcState {
     u32 mask = 0;
     void Raise(u32 bit) noexcept { stat |= bit; }
     void Ack(u32 bit) noexcept { stat &= ~bit; }
+    // PS2 INTC_MASK uses write-one-to-toggle semantics.
+    void ToggleMask(u32 bits) noexcept { mask ^= bits; }
     [[nodiscard]] bool Pending() const noexcept { return (stat & mask) != 0u; }
 };
 
@@ -135,8 +137,6 @@ public:
         mounted_disc_path_.clear();
         mounted_boot_path_.clear();
         elf_loaded_ = false;
-        d1_madr_ = d1_qwc_ = d1_tadr_ = 0;
-        d2_madr_ = d2_qwc_ = d2_tadr_ = 0;
         dmac_writes_ = 0;
         gs_writes_ = 0;
         hotspot_pc_ = 0;
@@ -156,41 +156,47 @@ public:
         state_ = SessionState::Idle;
     }
 
+    void RefreshIntcCop0Line() noexcept {
+        constexpr u32 kCauseExternalInterrupt2 = 1u << 10;
+        u32 cause = ee_.GetCop0(13u);
+        if (intc_.Pending()) cause |= kCauseExternalInterrupt2;
+        else cause &= ~kCauseExternalInterrupt2;
+        ee_.SetCop0(13u, cause);
+    }
+
     void InstallMmioHooks() {
+        bridge_.SetDmacInterruptCallback([this](bool asserted) {
+            if (asserted) intc_.Raise(1u << 7); // DMAC interrupt source
+            RefreshIntcCop0Line();
+        });
+        ee_.SetMmioReadCallback([this](GuestAddress addr, u64& value, u32 width_bytes) -> bool {
+            if (width_bytes != 4u) return false;
+            const u32 p = addr & 0x1FFFFFFFu;
+            if (p == 0x1000F000u) { value = intc_.stat; return true; }
+            if (p == 0x1000F010u) { value = intc_.mask; return true; }
+            u32 v32 = 0;
+            if (!bridge_.ReadDmacMmio32(p, v32)) return false;
+            value = v32;
+            return true;
+        });
         ee_.SetMmioWriteCallback([this](GuestAddress addr, u64 value, u32 width_bytes) -> bool {
             const u32 p = addr & 0x1FFFFFFFu;
             const u32 v32 = static_cast<u32>(value & 0xFFFFFFFFu);
-            if (p >= 0x10008000u && p <= 0x1000EFFFu) ++dmac_writes_;
+            if (width_bytes == 4u && p == 0x1000F000u) {
+                intc_.Ack(v32);
+                RefreshIntcCop0Line();
+                return true;
+            }
+            if (width_bytes == 4u && p == 0x1000F010u) {
+                intc_.ToggleMask(v32);
+                RefreshIntcCop0Line();
+                return true;
+            }
+            if (p >= 0x10008000u && p <= 0x1000EFFFu) {
+                ++dmac_writes_;
+                if (width_bytes == 4u && bridge_.WriteDmacMmio32(p, v32)) return true;
+            }
             if (p >= 0x12000000u && p <= 0x120010FFu) ++gs_writes_;
-            // DMAC CH1 (VIF1)
-            if (p == 0x10009010u) { d1_madr_ = v32; return true; }
-            if (p == 0x10009020u) { d1_qwc_ = v32 & 0xFFFFu; return true; }
-            if (p == 0x10009030u) { d1_tadr_ = v32; return true; }
-            if (p == 0x10009000u) {
-                if ((v32 & 0x100u) != 0u) {
-                    const u32 mod = (v32 >> 2) & 0x3u;
-                    if (mod == 0u && d1_qwc_ > 0u) bridge_.SubmitDmaVif1Normal(d1_madr_, d1_qwc_);
-                    else if (mod == 1u) bridge_.SubmitDmaVif1Chain(d1_tadr_);
-                }
-                return true;
-            }
-            // DMAC CH2 (GIF)
-            if (p == 0x1000A010u) { d2_madr_ = v32; return true; }
-            if (p == 0x1000A020u) { d2_qwc_ = v32 & 0xFFFFu; return true; }
-            if (p == 0x1000A030u) { d2_tadr_ = v32; return true; }
-            if (p == 0x1000A000u) {
-                if ((v32 & 0x100u) != 0u) {
-                    const u32 mod = (v32 >> 2) & 0x3u;
-                    if (mod == 0u && d2_qwc_ > 0u) {
-                        bridge_.SubmitDmaGifNormal(d2_madr_, d2_qwc_);
-                        Log("GPU", "DMAC CH2 GIF normal transfer qwc=" + std::to_string(d2_qwc_));
-                    } else if (mod == 1u) {
-                        bridge_.SubmitDmaGifChain(d2_tadr_);
-                        Log("GPU", "DMAC CH2 GIF chain transfer tadr=0x" + ToHex(d2_tadr_));
-                    }
-                }
-                return true;
-            }
             // GS BGCOLOR privileged register
             if (p == 0x120000E0u && width_bytes >= 4u) {
                 const u32 r = v32 & 0xFFu;
@@ -201,6 +207,7 @@ public:
             }
             return false;
         });
+        RefreshIntcCop0Line();
     }
 
     void InstallSyscallHook() {
@@ -210,6 +217,7 @@ public:
         syscalls_.SetIntcMaskCallback([this](u32 bit, bool enable) {
             if (enable) intc_.mask |= bit;
             else intc_.mask &= ~bit;
+            RefreshIntcCop0Line();
         });
         syscalls_.IopRpcMutable().AttachDiscSession(&disc_session_);
         syscalls_.IopRpcMutable().AttachIopLoader(&iop_, &irx_loader_);
@@ -606,6 +614,14 @@ public:
                                    ", arg=0x" + ToHex(ch5->arg) + ")");
                 }
             }
+            // Accept EE interrupts only at architectural instruction boundaries.
+            // If a branch has scheduled its delay slot, defer interrupt entry until
+            // that slot has executed and the branch target becomes the next PC.
+            if (!ee_.IsBranchPending() && ee_.TryAcceptInterrupt()) {
+                Log("INTC", "Accepted EE interrupt; exception vector PC=0x" + ToHex(ee_.GetPc()) +
+                                " EPC=0x" + ToHex(ee_.GetCop0(14u)));
+            }
+
             const u32 pc = ee_.GetPc();
             if ((pc & 3u) != 0u) {
                 SetError("ERROR", "Unaligned PC=0x" + ToHex(pc) +
@@ -695,6 +711,7 @@ public:
 
         // Raise VBlank INTC bit at frame boundary
         intc_.Raise(1u << 2);
+        RefreshIntcCop0Line();
         bridge_.PresentFrame();
         ++frames_executed_;
         perf_.EndFrame();
@@ -744,7 +761,7 @@ public:
     [[nodiscard]] std::string FormatStatusReport() const {
         const auto p = perf_.Capture(instructions_executed_, config_.backend_name);
         std::ostringstream oss;
-        oss << "=== Homebrew Lab Status (v0.16.5) ===\n"
+        oss << "=== Homebrew Lab Status (v0.19.3) ===\n"
             << "State:                " << StateName() << "\n"
             << "Loaded ELF:           " << (elf_loaded_ ? loaded_name_ : "(none)") << "\n"
             << "Disc Image:           " << (mounted_disc_path_.empty() ? "(not mounted)" : mounted_disc_path_) << "\n"
@@ -1006,8 +1023,6 @@ private:
     std::size_t loaded_bytes_ = 0;
     u64 instructions_executed_ = 0;
     u64 frames_executed_ = 0;
-    u32 d1_madr_ = 0, d1_qwc_ = 0, d1_tadr_ = 0;
-    u32 d2_madr_ = 0, d2_qwc_ = 0, d2_tadr_ = 0;
     u64 dmac_writes_ = 0;
     u64 gs_writes_ = 0;
     u32 hotspot_pc_ = 0;

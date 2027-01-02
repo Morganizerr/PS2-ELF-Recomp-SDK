@@ -120,3 +120,32 @@ TEST(EeRuntimeV016Test, MtsaMasksToSevenBitShiftAmountRegister) {
     ASSERT_TRUE(runtime.StepInterpreter(mtsa.pc, mtsa.raw));
     EXPECT_EQ(runtime.GetSa(), 0x7Fu);
 }
+
+
+TEST(FunctionAnalyzerV019Test, PreservesMultipleCandidateStartProvenanceSources) {
+    std::vector<mips::DecodedInstruction> code;
+    code.push_back(mips::R5900Decoder::Decode(0x00100000u, 0x0C040100u)); // JAL 0x00100400
+    code.push_back(mips::R5900Decoder::Decode(0x00100004u, 0x00000000u)); // delay slot
+    code.push_back(mips::R5900Decoder::Decode(0x00100008u, 0x03E00008u)); // JR $ra
+    code.push_back(mips::R5900Decoder::Decode(0x0010000Cu, 0x00000000u)); // delay slot
+    code.push_back(mips::R5900Decoder::Decode(0x00100010u, 0x24080001u)); // post-return candidate
+    code.push_back(mips::R5900Decoder::Decode(0x00100400u, 0x03E00008u)); // callee entry
+    code.push_back(mips::R5900Decoder::Decode(0x00100404u, 0x00000000u)); // delay slot
+
+    const auto db = analysis::FunctionAnalyzer::Analyze(0x00100000u, code);
+    const auto find = [&](GuestAddress pc) -> const analysis::FunctionInfo* {
+        const auto it = std::find_if(db.functions.begin(), db.functions.end(),
+            [&](const auto& fn) { return fn.start_pc == pc; });
+        return it == db.functions.end() ? nullptr : &*it;
+    };
+    const auto* entry = find(0x00100000u);
+    const auto* post_return = find(0x00100010u);
+    const auto* callee = find(0x00100400u);
+    ASSERT_NE(entry, nullptr);
+    ASSERT_NE(post_return, nullptr);
+    ASSERT_NE(callee, nullptr);
+    EXPECT_TRUE(entry->from_entry_point);
+    EXPECT_TRUE(entry->from_region_start);
+    EXPECT_TRUE(post_return->from_post_return_heuristic);
+    EXPECT_TRUE(callee->from_direct_call);
+}

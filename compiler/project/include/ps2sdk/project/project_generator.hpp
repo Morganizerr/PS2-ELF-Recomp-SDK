@@ -86,7 +86,22 @@ public:
               << "add_subdirectory(\"${PS2SDK_ROOT}\" \"${CMAKE_BINARY_DIR}/ps2sdk\" EXCLUDE_FROM_ALL)\n"
               << "add_library(" << profile.game_id << "_game STATIC src/generated_game.cpp)\n"
               << "target_include_directories(" << profile.game_id << "_game PUBLIC include)\n"
-              << "target_link_libraries(" << profile.game_id << "_game PRIVATE ps2sdk_ee ps2sdk_common)\n";
+              << "target_link_libraries(" << profile.game_id
+              << "_game PRIVATE\n"
+              << "  ps2sdk_ee\n"
+              << "  ps2sdk_vu\n"
+              << "  ps2sdk_vu1\n"
+              << "  ps2sdk_cdvd\n"
+              << "  ps2sdk_mips\n"
+              << "  ps2sdk_elf\n"
+              << "  ps2sdk_analysis\n"
+              << "  ps2sdk_ir\n"
+              << "  ps2sdk_recompiler\n"
+              << "  ps2sdk_common\n"
+              << ")\n"
+              << "if(NOT MSVC)\n"
+              << "  target_compile_options(" << profile.game_id << "_game PRIVATE -Wno-unused-label)\n"
+              << "endif()\n";
         if (!write_file("CMakeLists.txt", cmake.str())) {
             return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write CMakeLists.txt");
         }
@@ -94,9 +109,13 @@ public:
         std::ostringstream report;
         report << "{\n"
                << "  \"game_id\": \"" << profile.game_id << "\",\n"
-               << "  \"sdk_version\": \"0.16.5\",\n"
+               << "  \"sdk_version\": \"0.19.3\",\n"
                << "  \"functions_analyzed\": " << recomp.functions_analyzed << ",\n"
-               << "  \"functions_compiled\": " << recomp.function_count << ",\n"
+               << "  \"generated_function_count\": " << recomp.function_count << ",\n"
+               << "  \"generated_region_wrappers\": " << recomp.function_count << ",\n"
+               << "  \"generated_dispatch_registration_count\": " << recomp.function_count << ",\n"
+               << "  \"function_emission_complete\": " << (recomp.function_count >= recomp.functions_analyzed ? "true" : "false") << ",\n"
+               << "  \"export_ready_for_porting\": " << (recomp.unsupported_instructions == 0 && recomp.function_count >= recomp.functions_analyzed ? "true" : "false") << ",\n"
                << "  \"translated_instructions\": " << recomp.translated_instructions << ",\n"
                << "  \"unsupported_instructions\": " << recomp.unsupported_instructions << ",\n"
                << "  \"ir_instructions\": " << recomp.ir_instruction_count << ",\n"
@@ -104,6 +123,67 @@ public:
                << "}\n";
         if (!write_file("reports/analysis.json", report.str())) {
             return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write analysis.json");
+        }
+
+        std::ostringstream unsupported;
+        unsupported << "PS2 ELF Recomp SDK unsupported-instruction report\n"
+                    << "Game: " << profile.title << " (" << profile.game_id << ")\n"
+                    << "Total: " << recomp.unsupported_instructions << "\n\n";
+        for (const auto& item : recomp.unsupported_report) {
+            unsupported << "PC=" << item.pc << " RAW=" << item.raw
+                        << " CATEGORY=" << item.category
+                        << " REASON=" << item.reason
+                        << " CONFIDENCE=" << static_cast<int>(item.confidence) << "\n";
+        }
+        if (!write_file("reports/unsupported_instructions.txt", unsupported.str())) {
+            return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write unsupported-instruction report");
+        }
+
+        const bool function_emission_complete = recomp.function_count >= recomp.functions_analyzed;
+        const bool ready = recomp.unsupported_instructions == 0 && function_emission_complete;
+        std::ostringstream status;
+        status << "# Porting status — " << profile.title << "\n\n"
+               << "- Game ID: `" << profile.game_id << "`\n"
+               << "- SDK version: `0.19.3`\n"
+               << "- Functions analyzed: " << recomp.functions_analyzed << "\n"
+               << "- Generated functions: " << recomp.function_count << "\n"
+               << "- Function emission complete: " << (function_emission_complete ? "yes" : "no") << "\n"
+               << "- Translated instructions: " << recomp.translated_instructions << "\n"
+               << "- Unsupported instructions: " << recomp.unsupported_instructions << "\n\n"
+               << (ready ? "**Recompiler gate:** all analyzed functions were emitted and no unsupported instructions were reported. This is not proof of full hardware compatibility.\n"
+                         : "**Recompiler gate: NOT READY.** Resolve unsupported instructions and ensure every analyzed function has generated code before treating this export as port-ready.\n")
+               << "\nThis export contains generated C++ and analysis metadata only. It does not include the original game disc/assets, BIOS, or a complete Android runtime.\n";
+        if (!write_file("PORTING_STATUS.md", status.str())) {
+            return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write PORTING_STATUS.md");
+        }
+
+        std::ostringstream readme;
+        readme << "# " << profile.title << " — recompilation export\n\n"
+               << "This is an intermediate generated-C++ project for the PS2-ELF-Recomp-SDK.\n\n"
+               << "## Files\n- `src/generated_game.cpp`: translated game code\n"
+               << "- `include/game_config.hpp`: game metadata\n"
+               << "- `reports/analysis.json`: recompilation metrics\n"
+               << "- `reports/unsupported_instructions.txt`: unresolved instruction details\n"
+               << "- `PORTING_STATUS.md`: readiness boundary\n\n"
+               << "## Build scaffold\nSet `PS2SDK_ROOT` to a compatible SDK source checkout and build with CMake.\n"
+               << "This intermediate export is not a playable Android port.\n";
+        if (!write_file("README.md", readme.str())) {
+            return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write README.md");
+        }
+
+        std::ostringstream project_meta;
+        project_meta << "{\n  \"sdk_version\": \"0.19.3\",\n"
+                     << "  \"game_id\": \"" << profile.game_id << "\",\n"
+                     << "  \"title\": \"" << profile.title << "\",\n"
+                     << "  \"generated_function_count\": " << recomp.function_count << ",\n"
+               << "  \"generated_region_wrappers\": " << recomp.function_count << ",\n"
+                     << "  \"functions_analyzed\": " << recomp.functions_analyzed << ",\n"
+                     << "  \"function_emission_complete\": " << (function_emission_complete ? "true" : "false") << ",\n"
+                     << "  \"translated_instructions\": " << recomp.translated_instructions << ",\n"
+                     << "  \"unsupported_instructions\": " << recomp.unsupported_instructions << ",\n"
+                     << "  \"export_ready_for_porting\": " << (ready ? "true" : "false") << "\n}\n";
+        if (!write_file("project.json", project_meta.str())) {
+            return Result<GeneratedProjectSummary>::Err(ErrorCode::IoError, "Failed to write project.json");
         }
 
         return summary;

@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.16.5 — Implementation Status
+# PS2-ELF-Recomp-SDK v0.16.9 — Implementation Status
 
 This table reports verified behavior, not merely the existence of source files.
 
@@ -22,14 +22,15 @@ This table reports verified behavior, not merely the existence of source files.
 | Android native ZIP export | Implemented generator scaffold | Exports generated C++, selected SDK-owned runtime/compiler files, Gradle/NDK/CMake project and reports; does not prove game boot |
 | Homebrew Lab | Validation harness | Not a general PS2 emulator and not proof of retail game compatibility |
 
-## Local verification for v0.13.0
+## Local verification for v0.16.9
 
-- GCC 14.2.0 Release configure/build with warnings-as-errors and GoogleTest disabled: PASS.
-- CLI binaries compile and link; CLI version output checked after build.
-- Export template host CMake smoke-build with a synthetic generated region: PASS.
-- GoogleTest suite: not run; the test-enabled configure attempted to fetch GoogleTest and could not complete in this environment.
-- Android Gradle/NDK build: not run; Android SDK/NDK and Gradle are not installed in this environment.
-- Retail HMSTH game test: not performed.
+- GCC 14.2.0 core/CLI configure and build with warnings-as-errors and GoogleTest disabled: PASS.
+- Android native export template source synchronization check: PASS.
+- Export template synthetic host CMake build and executable smoke test: PASS.
+- Android version/export regression script: PASS.
+- GoogleTest suite: NOT RUN in this environment; the test-enabled CMake configure attempted to fetch GoogleTest and timed out.
+- Android Gradle/NDK APK build: NOT RUN; Android SDK/NDK toolchain is not available in this environment.
+- Retail HMSTH gameplay test: NOT RUN.
 
 ## What is required before claiming a standalone game port
 
@@ -45,7 +46,7 @@ This table reports verified behavior, not merely the existence of source files.
 Indirect JALR calls, indirect JR/ERET transfers, delay-slot markings, and unmapped control targets are now exposed in the non-destructive reachability report. Dynamic targets remain unresolved.
 
 
-## v0.16.5 export/build verification update
+## v0.16.7 export/build verification update
 
 - Embedded native-port template sources are now synchronized byte-for-byte with the current SDK-owned runtime/compiler files. The export template no longer ships stale EE and R5900 decoder copies.
 - Generated-project host smoke build and run: PASS.
@@ -54,10 +55,42 @@ Indirect JALR calls, indirect JR/ERET transfers, delay-slot markings, and unmapp
 - This update fixes packaging consistency; it does not change the partial hardware-compatibility boundaries in the table above.
 
 
-## v0.16.5 Homebrew Lab diagnostics update
 
-- Homebrew Lab now reports ISO9660 entry count, last successful disc-file read, and LOADFILE request/success/failure counters.
-- The last LOADFILE path and exact loader error are exposed when available, so a handshake-only run is distinguishable from a real IRX load attempt.
-- Mixed-case `cdrom:` and `cdrom0:` path prefixes are normalized consistently. Invalid path payload bytes are rejected rather than silently concatenated.
-- The embedded native-port template was synchronized against the current SDK runtime source; `export_template_smoke.py` now passes.
-- This update improves observability and export consistency. It does not claim full IOP module execution, complete game boot, or successful Android APK/device validation.
+## v0.16.7 generated-project linkage update
+
+- `ProjectGenerator` now links generated game code against the SDK EE, VU0, VU1, CDVD, MIPS decoder, ELF, analysis, IR, recompiler, and common targets instead of linking only EE/common.
+- This corrects an incomplete generated CMake dependency list. It does not implement missing PS2 hardware services or make the generated project independently playable.
+
+
+## v0.16.9 recompilation readiness gate
+
+The CLI report now includes `functions_analyzed`, unsupported-instruction confidence counts, and `export_ready_for_porting`. The readiness flag is true only when the current report contains zero unsupported instructions; it is a conservative gate, not proof of full PS2 hardware compatibility. `ps2recomp recompile ... --require-complete` exits with status 2 when unsupported instructions remain, while preserving the C++ output and JSON report for inspection.
+
+
+## v0.16.9 verified HMSTH export findings
+
+- Host SDK/CLI build with GCC 14.2.0 and warnings-as-errors: PASS (GoogleTest disabled for this build).
+- Android version/export regression script: PASS.
+- Embedded native-port template source synchronization and synthetic host export smoke test: PASS.
+- HMSTH BIN input path: BOOT2 `SLUS_202.51` extracted; generated 32.5 MB C++ source.
+- HMSTH generated C++ host static-library compile: PASS after fixing conditional-move emission, zero-immediate unsigned compare emission, and suppressing unused-label warnings in generated translation units.
+- HMSTH instruction coverage: 359,777 translated; 8,223 unsupported; 4,089 functions analyzed and one executable-region wrapper emitted. Strict readiness gate correctly rejects this export.
+- Android Gradle/NDK APK build and device gameplay: NOT RUN. The generated C++ compiling does not make this game port-ready while unsupported instructions and runtime gaps remain.
+
+## v0.16.9 — honest function-emission readiness gate
+
+The HMSTH BIN was recompiled with the host CLI. The current implementation reports 4,089 analyzed functions but emits one region wrapper, alongside 359,777 translated instruction sites and 8,223 unsupported instruction sites. This means the generated C++ is an intermediate analysis artifact, not a complete function-level porting source.
+
+The v0.16.9 readiness gate now requires both zero unsupported instructions and complete function emission. Strict `--require-complete` rejects partial function emission. The generated C++ passed a host C++20 syntax-only check with the project's `-Wno-unused-label` setting; it is not evidence of semantic correctness or playable-game readiness.
+
+
+## v0.17.0 — HMSTH function-level generation
+
+The HMSTH BIN was recompiled with the updated host CLI. The function analyzer found 4,089 functions and the generator emitted 4,089 separately named C++ function definitions. The generated 32.7 MB C++ translation unit passed a Clang C++20 syntax-only check against the SDK EE runtime headers.
+
+The export is **not port-ready**: 8,223 instruction sites remain unsupported (4,192 SPECIAL, 2,640 COP0, 795 UNKNOWN, 258 REGIMM, 211 COP1, 68 MMI, 59 COP2). Some UNKNOWN encodings visibly resemble embedded data (for example ASCII bytes), so the next work must distinguish code from data before treating every report entry as a real missing instruction implementation. No APK or playable-game claim is made.
+
+
+## v0.17.1 — unsupported instruction provenance
+
+The recompilation JSON report now preserves confidence, source region, generated function ownership, count, and static CFG reachability, with aggregate reachable/unreachable totals for each unsupported instruction. This is diagnostic metadata only: unsupported instructions remain blocking, and the SDK does not infer that an instruction is data merely because its encoding looks unusual.

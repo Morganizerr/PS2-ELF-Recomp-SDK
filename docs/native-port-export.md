@@ -8,7 +8,7 @@ The Android app's **Export Android Native Port (.zip)** action converts the curr
 
 - Standalone ELF: used directly by the current native analyzer/recompiler.
 - ISO/BIN: the app calls the SDK's ISO9660 BOOT2 extractor first, then analyzes and recompiles the extracted BOOT2 executable.
-- Empty selection/demo path: export is rejected if the recompiler returns no `region_*` functions; a placeholder/demo export must not be mistaken for game output.
+- Empty selection/demo path: export is rejected if the recompiler returns no callable guest functions or no generated dispatch registrations.
 
 ## Export contents
 
@@ -16,8 +16,10 @@ The Android app's **Export Android Native Port (.zip)** action converts the curr
 - CMake project configured for `arm64-v8a` Android builds and a host smoke-build mode.
 - GitHub Actions workflow that attempts to build and upload a debug APK.
 - SDK-owned runtime/compiler subset (MIT): common utilities, EE runtime, VU0/VU1 runtime subset, CDVD ISO extractor, MIPS decoder, required ELF header support, and supporting public headers.
-- C++ files containing the generated region functions, one function per translation unit.
+- C++ files containing the generated guest functions, one function per translation unit.
+- `generated/registry.cpp`, which registers every generated guest entry point with `EeRuntime::RegisterFunction`.
 - `game.toml`, generated function declarations, game metadata header, unsupported/trap report, `project.json`, README and `PORTING_STATUS.md`.
+- Standalone BOOT ELF and direct ISO/raw BIN document pickers; the disc path reads SYSTEM.CNF, resolves/extracts BOOT2, loads PT_LOAD segments (including BSS zero-fill), and offers a one-shot entry-point dispatch smoke action.
 
 ## Workflow
 
@@ -30,6 +32,26 @@ The Android app's **Export Android Native Port (.zip)** action converts the curr
 
 ## Current limitations
 
-The ZIP is a self-contained Android build scaffold around the current SDK-generated C++ and bundled SDK runtime subset. It does not mean the game is playable. The current code generator still emits calls to `EeRuntime` semantic helpers; the full native instruction backend and runtime behavior are incomplete. The current runtime only covers subsets of the EE/IOP/VU/CDVD/GS/SPU2 architecture. In particular, complete IOP/IRX and LOADFILE, disc asset loading, VU microprogram execution, GS/Vulkan game rendering, SPU2 Android output, guest function dispatch, and the Android game loop remain incomplete or unverified.
+The ZIP is a self-contained Android build scaffold around the current SDK-generated C++ and bundled SDK runtime subset. It does not mean the game is playable. The current code generator still emits calls to `EeRuntime` semantic helpers; the full native instruction backend and runtime behavior are incomplete. The current runtime only covers subsets of the EE/IOP/VU/CDVD/GS/SPU2 architecture. Generated guest functions are now registered with the EE dispatcher, and standalone BOOT ELF PT_LOAD segments can be loaded into EE memory. However, the direct ISO/raw BIN path only extracts and loads BOOT2; it is not CDVD command emulation or a full BIOS boot. CUE parsing, complete IOP/IRX and LOADFILE, runtime disc asset access, VU microprogram execution, GS/Vulkan game rendering, SPU2 Android output, and a persistent Android game loop remain incomplete or unverified.
 
 The ZIP intentionally omits the original ELF, ISO/BIN, BIOS and game assets. Add only assets lawfully extracted from a disc you own, and implement the game-specific loader/runtime path. HMAWL (A Wonderful Life Special Edition) hooks and offsets do not apply to HMSTH (Save the Homeland).
+
+
+## v0.16.9 CLI input path
+
+The CLI project generator accepts `--input <ELF|ISO|BIN>` and extracts the BOOT2 executable from a supported ISO/BIN before recompilation. `--elf` remains a compatibility alias. The generated project is still a porting scaffold when unsupported instructions remain; use the recompile JSON report and `--require-complete` gate before declaring the generated C++ ready.
+
+
+## v0.17.0 function-level output
+
+The recompiler emits a separate C++ function for each function candidate discovered by `FunctionAnalyzer`. `generated_function_count` is the authoritative field; legacy `generated_region_count` and `generated_region_wrappers` remain for compatibility. Function emission completion only means all discovered candidates have a generated body. It does not mean every instruction is supported or the output is ready for porting.
+
+
+## v0.19.1 generated dispatch and ELF loading
+
+The recompiler emits `RegisterGeneratedFunctions(EeRuntime&)`, and the Android ZIP exporter extracts the registrations into `generated/registry.cpp`. The generated app initializes the EE runtime, registers guest functions, lets the user select the matching standalone BOOT ELF, loads PT_LOAD bytes and BSS, and offers a one-shot entry-point dispatch smoke action. This validates the path from generated C++ to runtime dispatch and ELF memory initialization, but it is not a frame scheduler or proof of retail-game boot.
+
+
+## v0.19.2 direct disc-to-BOOT2 loading
+
+The generated app now accepts a supported cooked ISO or raw BIN directly. Native code uses `Iso9660Extractor` to parse `SYSTEM.CNF`, resolve the `BOOT2` path, extract that ELF, validate it with `ElfAnalyzer`, and load its PT_LOAD segments through `LoadElfImage`. The reusable `LoadBootElfFromDisc` helper exposes this flow outside JNI. CUE files are not parsed; select the BIN directly. The Run action remains a one-shot generated entry dispatch smoke test, not a continuous EE/IOP system.

@@ -32,6 +32,7 @@ EeRuntime::EeRuntime(std::size_t main_ram_bytes)
 void EeRuntime::Reset() {
     gpr_.fill(Reg128{});
     cop0_.fill(0);
+    tlb_.fill(TlbEntry{});
     cop1_ctrl_.fill(0);
     cop2_vf_.fill(Reg128{});
     cop2_vf_[0].hi = 0x3F80000000000000ull;  // w = 1.0f
@@ -39,6 +40,8 @@ void EeRuntime::Reset() {
     fpr_.fill(0.0f);
     fpu_acc_ = 0.0f;
     fpu_cond_ = false;
+    fpu_cond_flags_ = 0;
+    cop0_branch_condition_ = false;
     interrupts_enabled_ = false;
     hi_ = 0;
     lo_ = 0;
@@ -90,6 +93,52 @@ void EeRuntime::SetGprU64(u8 reg, u64 value) noexcept {
 void EeRuntime::SetGpr128(u8 reg, Reg128 value) noexcept {
     if (reg == 0 || reg >= 32) return;
     gpr_[reg] = value;
+}
+
+void EeRuntime::ExecMadd(u8 rs, u8 rt, u8 rd, bool is_unsigned) noexcept {
+    const u64 accumulator = (static_cast<u64>(static_cast<u32>(hi_)) << 32) |
+                            static_cast<u32>(lo_);
+    u64 sum_bits = accumulator;
+    if (is_unsigned) {
+        const u64 product = static_cast<u64>(GetGprU32(rs)) *
+                            static_cast<u64>(GetGprU32(rt));
+        sum_bits += product;
+    } else {
+        const i64 product = static_cast<i64>(GetGprI32(rs)) *
+                            static_cast<i64>(GetGprI32(rt));
+        sum_bits += static_cast<u64>(product);
+    }
+    const u32 low = static_cast<u32>(sum_bits);
+    const u32 high = static_cast<u32>(sum_bits >> 32);
+    lo_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(low)));
+    hi_ = static_cast<u64>(static_cast<i64>(static_cast<i32>(high)));
+    SetGprU32(rd, low);
+}
+
+void EeRuntime::ExecMfc2(u8 rt, u8 fs, u8 lane) noexcept {
+    if (rt == 0) return;
+    const Reg128 value = GetCop2Vf(fs);
+    u32 word = 0;
+    switch (lane & 3u) {
+        case 0: word = static_cast<u32>(value.lo); break;
+        case 1: word = static_cast<u32>(value.lo >> 32); break;
+        case 2: word = static_cast<u32>(value.hi); break;
+        default: word = static_cast<u32>(value.hi >> 32); break;
+    }
+    SetGprU32(rt, word);
+}
+
+void EeRuntime::ExecMtc2(u8 rt, u8 fs, u8 lane) noexcept {
+    if (fs == 0 || fs >= 32) return;
+    Reg128 value = GetCop2Vf(fs);
+    const u64 word = GetGprU32(rt);
+    switch (lane & 3u) {
+        case 0: value.lo = (value.lo & 0xFFFFFFFF00000000ull) | word; break;
+        case 1: value.lo = (value.lo & 0x00000000FFFFFFFFull) | (word << 32); break;
+        case 2: value.hi = (value.hi & 0xFFFFFFFF00000000ull) | word; break;
+        default: value.hi = (value.hi & 0x00000000FFFFFFFFull) | (word << 32); break;
+    }
+    SetCop2Vf(fs, value);
 }
 
 void EeRuntime::ExecMult(u8 rs, u8 rt) noexcept {
@@ -182,7 +231,8 @@ void EeRuntime::SetCop0(u8 reg, u32 value) noexcept {
     if (reg >= 32) return;
     cop0_[reg] = value;
     if (reg == kCop0Status) {
-        interrupts_enabled_ = (value & (1u << 16)) != 0 || (value & 1u) != 0;
+        // EI/DI control EIE; IE is the independent global interrupt gate.
+        interrupts_enabled_ = (value & (1u << 16)) != 0;
     }
 }
 
@@ -192,6 +242,92 @@ void EeRuntime::SetInterruptsEnabled(bool enabled) noexcept {
         cop0_[kCop0Status] |= (1u << 16);
     } else {
         cop0_[kCop0Status] &= ~(1u << 16);
+    }
+}
+
+bool EeRuntime::HasAcceptableInterrupt() const noexcept {
+    constexpr u32 kStatusIe = 1u << 0;
+    constexpr u32 kStatusExceptionLevel = 1u << 1;
+    constexpr u32 kStatusErrorLevel = 1u << 2;
+    constexpr u32 kStatusEie = 1u << 16;
+    constexpr u32 kInterruptMask = 0x0000FF00u;
+    const u32 status = cop0_[kCop0Status];
+    const u32 cause = cop0_[kCop0Cause];
+    // EE requires both IE and EIE. EI/DI only change EIE; they do not
+    // substitute for the architecturally separate IE bit.
+    if ((status & (kStatusIe | kStatusEie)) != (kStatusIe | kStatusEie)) return false;
+    if ((status & (kStatusExceptionLevel | kStatusErrorLevel)) != 0) return false;
+    return (status & cause & kInterruptMask) != 0;
+}
+
+bool EeRuntime::TryAcceptInterrupt(GuestAddress normal_vector,
+                                   GuestAddress bootstrap_vector) {
+    if (!HasAcceptableInterrupt()) return false;
+
+    constexpr u32 kStatusExceptionLevel = 1u << 1;
+    constexpr u32 kStatusBootstrapVector = 1u << 22;
+    constexpr u32 kCausePendingInterruptMask = 0x0000FF00u;
+    constexpr u32 kCauseBranchDelay = 0x80000000u;
+
+    // An interrupt recognized in a delay slot must restart at the branch
+    // instruction and preserve BD, just like other precise EE exceptions.
+    const bool was_delay_slot = in_delay_slot_;
+    const GuestAddress exception_pc = was_delay_slot ? pc_ - 4u : pc_;
+    cop0_[kCop0Epc] = exception_pc;
+    cop0_[kCop0Cause] = (cop0_[kCop0Cause] & kCausePendingInterruptMask) |
+                        (was_delay_slot ? kCauseBranchDelay : 0u);
+
+    // EE exception entry sets EXL; unlike the classic R3000 three-level
+    // KU/IE stack, the EE Status low bits are IE/EXL/ERL/KSU.
+    u32& status = cop0_[kCop0Status];
+    status |= kStatusExceptionLevel;
+    interrupts_enabled_ = (status & (1u << 16)) != 0;
+    ClearBranchState();
+    pc_ = (status & kStatusBootstrapVector) != 0 ? bootstrap_vector : normal_vector;
+
+    ++stats_.exception_count;
+    if (exception_handler_) {
+        exception_handler_(*this, ExceptionCode::Interrupt, exception_pc);
+    }
+    return true;
+}
+
+void EeRuntime::ExecTlbr() noexcept {
+    const u32 index = cop0_[0] & 0x3Fu;
+    if (index >= tlb_.size()) return;
+    const auto& entry = tlb_[index];
+    cop0_[5] = entry.page_mask;
+    cop0_[10] = entry.entry_hi;
+    cop0_[2] = entry.entry_lo0;
+    cop0_[3] = entry.entry_lo1;
+}
+
+void EeRuntime::ExecTlbwi() noexcept {
+    const u32 index = cop0_[0] & 0x3Fu;
+    if (index >= tlb_.size()) return;
+    tlb_[index] = TlbEntry{cop0_[5], cop0_[10], cop0_[2], cop0_[3]};
+}
+
+void EeRuntime::ExecTlbwr() noexcept {
+    const u32 index = cop0_[1] & 0x3Fu;
+    if (index >= tlb_.size()) return;
+    tlb_[index] = TlbEntry{cop0_[5], cop0_[10], cop0_[2], cop0_[3]};
+}
+
+void EeRuntime::ExecTlbp() noexcept {
+    const u32 probe_hi = cop0_[10];
+    const u32 probe_asid = probe_hi & 0xFFu;
+    cop0_[0] = 0x80000000u;
+    for (u32 i = 0; i < tlb_.size(); ++i) {
+        const auto& entry = tlb_[i];
+        const u32 page_mask = entry.page_mask & 0x01FFE000u;
+        const u32 vpn_mask = ~(page_mask | 0x1FFFu);
+        const bool global = (entry.entry_lo0 & 1u) != 0 && (entry.entry_lo1 & 1u) != 0;
+        const bool asid_match = global || ((entry.entry_hi & 0xFFu) == probe_asid);
+        if (asid_match && ((entry.entry_hi ^ probe_hi) & vpn_mask) == 0) {
+            cop0_[0] = i;
+            return;
+        }
     }
 }
 
@@ -212,8 +348,7 @@ void EeRuntime::ExecEret() noexcept {
         cop0_[kCop0Status] &= ~kStatusExceptionLevel;
         pc_ = cop0_[kCop0Epc];
     }
-    interrupts_enabled_ = (cop0_[kCop0Status] & (1u << 16)) != 0 ||
-                          (cop0_[kCop0Status] & 1u) != 0;
+    interrupts_enabled_ = (cop0_[kCop0Status] & (1u << 16)) != 0;
 }
 
 float EeRuntime::GetFpr(u8 reg) const noexcept {
@@ -224,13 +359,16 @@ void EeRuntime::SetFpr(u8 reg, float value) noexcept {
     if (reg < 32) fpr_[reg] = value;
 }
 
-void EeRuntime::SetFpuCond(bool cond) noexcept {
-    fpu_cond_ = cond;
-    if (cond) {
-        cop1_ctrl_[31] |= (1u << 23);
-    } else {
-        cop1_ctrl_[31] &= ~(1u << 23);
-    }
+void EeRuntime::SetFpuCond(bool cond, u8 cc) noexcept {
+    if (cc >= 8) return;
+    const u8 mask = static_cast<u8>(1u << cc);
+    if (cond) fpu_cond_flags_ = static_cast<u8>(fpu_cond_flags_ | mask);
+    else fpu_cond_flags_ = static_cast<u8>(fpu_cond_flags_ & static_cast<u8>(~mask));
+    fpu_cond_ = (fpu_cond_flags_ & 1u) != 0;
+    constexpr u32 kFccBits[8] = {23, 25, 26, 27, 28, 29, 30, 31};
+    const u32 bit = 1u << kFccBits[cc];
+    if (cond) cop1_ctrl_[31] |= bit;
+    else cop1_ctrl_[31] &= ~bit;
 }
 
 u32 EeRuntime::GetCop1Ctrl(u8 reg) const noexcept {
@@ -241,7 +379,13 @@ void EeRuntime::SetCop1Ctrl(u8 reg, u32 value) noexcept {
     if (reg < 32) {
         cop1_ctrl_[reg] = value;
         if (reg == 31) {
-            fpu_cond_ = (value & (1u << 23)) != 0;
+            constexpr u32 kFccBits[8] = {23, 25, 26, 27, 28, 29, 30, 31};
+            fpu_cond_flags_ = 0;
+            for (u8 cc = 0; cc < 8; ++cc) {
+                if ((value & (1u << kFccBits[cc])) != 0)
+                    fpu_cond_flags_ = static_cast<u8>(fpu_cond_flags_ | static_cast<u8>(1u << cc));
+            }
+            fpu_cond_ = (fpu_cond_flags_ & 1u) != 0;
         }
     }
 }
@@ -472,6 +616,10 @@ u16 EeRuntime::Read16(GuestAddress addr) const {
 }
 
 u32 EeRuntime::Read32(GuestAddress addr) const {
+    if (mmio_read_cb_) {
+        u64 value = 0;
+        if (mmio_read_cb_(addr, value, 4u)) return static_cast<u32>(value);
+    }
     const u8* p = MapAddress(addr, 4);
     if (!p) return 0;
     u32 v = 0;
@@ -480,6 +628,10 @@ u32 EeRuntime::Read32(GuestAddress addr) const {
 }
 
 u64 EeRuntime::Read64(GuestAddress addr) const {
+    if (mmio_read_cb_) {
+        u64 value = 0;
+        if (mmio_read_cb_(addr, value, 8u)) return value;
+    }
     const u8* p = MapAddress(addr, 8);
     if (!p) return 0;
     u64 v = 0;
@@ -528,6 +680,14 @@ bool EeRuntime::LoadBuffer(GuestAddress vaddr, const u8* src, std::size_t size) 
     u8* dst = MapAddress(vaddr, size);
     if (!dst) return false;
     std::memcpy(dst, src, size);
+    return true;
+}
+
+bool EeRuntime::ClearBuffer(GuestAddress vaddr, std::size_t size) {
+    if (size == 0) return true;
+    u8* dst = MapAddress(vaddr, size);
+    if (!dst) return false;
+    std::memset(dst, 0, size);
     return true;
 }
 
@@ -699,6 +859,20 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Dsll32: SetGprU64(d.rd, GetGprU64(d.rt) << (d.sa + 32)); return true;
         case mips::Opcode::Dsrl32: SetGprU64(d.rd, GetGprU64(d.rt) >> (d.sa + 32)); return true;
         case mips::Opcode::Dsra32: SetGprU64(d.rd, static_cast<u64>(GetGprI64(d.rt) >> (d.sa + 32))); return true;
+        case mips::Opcode::Movci: {
+            const u8 cc = static_cast<u8>((d.rt >> 2) & 7u);
+            const bool move_if_true = (d.rt & 1u) != 0;
+            if (GetFpuCond(cc) == move_if_true) SetGprU64(d.rd, GetGprU64(d.rs));
+            return true;
+        }
+        case mips::Opcode::Tge:  if (GetGprI64(d.rs) >= GetGprI64(d.rt)) RaiseException(ExceptionCode::Trap, pc); return true;
+        case mips::Opcode::Tgeu: if (GetGprU64(d.rs) >= GetGprU64(d.rt)) RaiseException(ExceptionCode::Trap, pc); return true;
+        case mips::Opcode::Tlt:  if (GetGprI64(d.rs) < GetGprI64(d.rt)) RaiseException(ExceptionCode::Trap, pc); return true;
+        case mips::Opcode::Tltu: if (GetGprU64(d.rs) < GetGprU64(d.rt)) RaiseException(ExceptionCode::Trap, pc); return true;
+        case mips::Opcode::Teq:  if (GetGprU64(d.rs) == GetGprU64(d.rt)) RaiseException(ExceptionCode::Trap, pc); return true;
+        case mips::Opcode::Tne:  if (GetGprU64(d.rs) != GetGprU64(d.rt)) RaiseException(ExceptionCode::Trap, pc); return true;
+        case mips::Opcode::Madd:   ExecMadd(d.rs, d.rt, d.rd, false); return true;
+        case mips::Opcode::Maddu:  ExecMadd(d.rs, d.rt, d.rd, true); return true;
         case mips::Opcode::Mult:   ExecMult(d.rs, d.rt); return true;
         case mips::Opcode::Multu:  ExecMultu(d.rs, d.rt); return true;
         case mips::Opcode::Div:    ExecDiv(d.rs, d.rt); return true;
@@ -726,6 +900,8 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
         case mips::Opcode::Sdr:    ExecSdr(d.rt, GetGprU32(d.rs) + static_cast<u32>(d.imm)); return true;
         case mips::Opcode::Mtsab:  ExecMtsab(d.rs, d.imm); return true;
         case mips::Opcode::Mtsah:  ExecMtsah(d.rs, d.imm); return true;
+        case mips::Opcode::Mfc2:   ExecMfc2(d.rt, d.fs, d.sa); return true;
+        case mips::Opcode::Mtc2:   ExecMtc2(d.rt, d.fs, d.sa); return true;
         case mips::Opcode::Qmfc2:  ExecQmfc2(d.rt, d.fs); return true;
         case mips::Opcode::Qmtc2:  ExecQmtc2(d.rt, d.fs); return true;
         case mips::Opcode::Cfc2:   ExecCfc2(d.rt, d.fs); return true;
@@ -871,13 +1047,21 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
             schedule_branch(take, d.target, true);
             return true;
         }
-        case mips::Opcode::Bc1f:    schedule_branch(!fpu_cond_, d.target, false); return true;
-        case mips::Opcode::Bc1t:    schedule_branch(fpu_cond_, d.target, false); return true;
-        case mips::Opcode::Bc1fl:   schedule_branch(!fpu_cond_, d.target, true); return true;
-        case mips::Opcode::Bc1tl:   schedule_branch(fpu_cond_, d.target, true); return true;
+        case mips::Opcode::Bc0f:    schedule_branch(!GetCop0BranchCondition(), d.target, false); return true;
+        case mips::Opcode::Bc0t:    schedule_branch(GetCop0BranchCondition(), d.target, false); return true;
+        case mips::Opcode::Bc0fl:   schedule_branch(!GetCop0BranchCondition(), d.target, true); return true;
+        case mips::Opcode::Bc0tl:   schedule_branch(GetCop0BranchCondition(), d.target, true); return true;
+        case mips::Opcode::Bc1f:    schedule_branch(!GetFpuCond(static_cast<u8>((d.rt >> 2) & 7u)), d.target, false); return true;
+        case mips::Opcode::Bc1t:    schedule_branch(GetFpuCond(static_cast<u8>((d.rt >> 2) & 7u)), d.target, false); return true;
+        case mips::Opcode::Bc1fl:   schedule_branch(!GetFpuCond(static_cast<u8>((d.rt >> 2) & 7u)), d.target, true); return true;
+        case mips::Opcode::Bc1tl:   schedule_branch(GetFpuCond(static_cast<u8>((d.rt >> 2) & 7u)), d.target, true); return true;
         // COP0
         case mips::Opcode::Mfc0:    SetGprU32(d.rt, GetCop0(d.rd)); return true;
         case mips::Opcode::Mtc0:    SetCop0(d.rd, GetGprU32(d.rt)); return true;
+        case mips::Opcode::Tlbr:    ExecTlbr(); return true;
+        case mips::Opcode::Tlbwi:   ExecTlbwi(); return true;
+        case mips::Opcode::Tlbwr:   ExecTlbwr(); return true;
+        case mips::Opcode::Tlbp:    ExecTlbp(); return true;
         case mips::Opcode::Eret:    ExecEret(); return true;
         // COP1
         case mips::Opcode::Mtc1:    ExecMtc1(d.rt, d.fs); return true;
@@ -915,9 +1099,9 @@ bool EeRuntime::StepInterpreter(GuestAddress pc, u32 raw) {
             SetFpr(d.fd, f);
             return true;
         }
-        case mips::Opcode::CEqS:    SetFpuCond(GetFpr(d.fs) == GetFpr(d.ft)); return true;
-        case mips::Opcode::CLtS:    SetFpuCond(GetFpr(d.fs) < GetFpr(d.ft)); return true;
-        case mips::Opcode::CLeS:    SetFpuCond(GetFpr(d.fs) <= GetFpr(d.ft)); return true;
+        case mips::Opcode::CEqS:    SetFpuCond(GetFpr(d.fs) == GetFpr(d.ft), static_cast<u8>((d.raw >> 8) & 7u)); return true;
+        case mips::Opcode::CLtS:    SetFpuCond(GetFpr(d.fs) < GetFpr(d.ft), static_cast<u8>((d.raw >> 8) & 7u)); return true;
+        case mips::Opcode::CLeS:    SetFpuCond(GetFpr(d.fs) <= GetFpr(d.ft), static_cast<u8>((d.raw >> 8) & 7u)); return true;
         // MMI
         case mips::Opcode::Paddb:   ExecMmiPaddb(d.rd, d.rs, d.rt); return true;
         case mips::Opcode::Paddh:   ExecMmiPaddh(d.rd, d.rs, d.rt); return true;
@@ -1401,14 +1585,17 @@ std::size_t EeRuntime::RunInterpreter(
 
 EeSnapshot EeRuntime::SaveState(bool include_ram) const {
     EeSnapshot snap;
-    snap.version = 1;
+    snap.version = 4;
     snap.mode = mode_;
     snap.gpr = gpr_;
     snap.cop0 = cop0_;
+    snap.tlb = tlb_;
     snap.cop1_ctrl = cop1_ctrl_;
     snap.fpr = fpr_;
     snap.fpu_acc = fpu_acc_;
     snap.fpu_cond = fpu_cond_;
+    snap.fpu_cond_flags = fpu_cond_flags_;
+    snap.cop0_branch_condition = cop0_branch_condition_;
     snap.interrupts_enabled = interrupts_enabled_;
     snap.hi = hi_;
     snap.lo = lo_;
@@ -1428,7 +1615,7 @@ EeSnapshot EeRuntime::SaveState(bool include_ram) const {
 }
 
 bool EeRuntime::LoadState(const EeSnapshot& snap) {
-    if (snap.version != 1) return false;
+    if (snap.version != 1 && snap.version != 2 && snap.version != 3 && snap.version != 4) return false;
     if (!snap.main_ram.empty() && snap.main_ram.size() != main_ram_.size()) {
         return false;
     }
@@ -1436,10 +1623,13 @@ bool EeRuntime::LoadState(const EeSnapshot& snap) {
     gpr_ = snap.gpr;
     gpr_[0] = Reg128{};
     cop0_ = snap.cop0;
+    tlb_ = snap.version >= 4 ? snap.tlb : std::array<TlbEntry, 48>{};
     cop1_ctrl_ = snap.cop1_ctrl;
     fpr_ = snap.fpr;
     fpu_acc_ = snap.fpu_acc;
     fpu_cond_ = snap.fpu_cond;
+    fpu_cond_flags_ = snap.version >= 2 ? snap.fpu_cond_flags : static_cast<u8>(snap.fpu_cond ? 1u : 0u);
+    cop0_branch_condition_ = snap.version >= 3 ? snap.cop0_branch_condition : false;
     interrupts_enabled_ = snap.interrupts_enabled;
     hi_ = snap.hi;
     lo_ = snap.lo;

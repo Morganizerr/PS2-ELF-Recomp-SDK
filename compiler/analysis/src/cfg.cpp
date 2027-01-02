@@ -147,10 +147,17 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
     const GuestAddress min_pc = instructions.front().pc;
     const GuestAddress max_pc = instructions.back().pc + 4;
 
-    // 1. Collect function starts from symbols, entry point, direct calls, and post-return heuristics
+    // 1. Collect candidate starts while preserving every discovery source.
+    // This is diagnostic provenance only: it deliberately does not discard
+    // heuristic candidates or claim that a candidate is a proven function.
     std::set<GuestAddress> func_starts;
+    std::set<GuestAddress> entry_starts;
+    std::set<GuestAddress> region_starts{min_pc};
+    std::set<GuestAddress> direct_call_starts;
+    std::set<GuestAddress> post_return_starts;
     if (entry_pc >= min_pc && entry_pc < max_pc) {
         func_starts.insert(entry_pc);
+        entry_starts.insert(entry_pc);
     }
     func_starts.insert(min_pc);
 
@@ -168,6 +175,7 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
             ++db.direct_calls;
             if (insn.target >= min_pc && insn.target < max_pc) {
                 func_starts.insert(insn.target);
+                direct_call_starts.insert(insn.target);
             }
         } else if (insn.opcode == mips::Opcode::Jalr) {
             db.xrefs.push_back({insn.pc, 0, XrefKind::IndirectCall});
@@ -177,7 +185,9 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
             ++db.returns;
             const std::size_t next_idx = insn.has_delay_slot ? i + 2 : i + 1;
             if (next_idx < instructions.size()) {
-                func_starts.insert(instructions[next_idx].pc);
+                const GuestAddress candidate = instructions[next_idx].pc;
+                func_starts.insert(candidate);
+                post_return_starts.insert(candidate);
             }
         } else if (insn.opcode == mips::Opcode::Jr && !insn.is_return) {
             db.xrefs.push_back({insn.pc, 0, XrefKind::Jump});
@@ -194,6 +204,10 @@ AnalysisDatabase FunctionAnalyzer::Analyze(
         FunctionInfo fn;
         fn.start_pc = starts[i];
         fn.end_pc = (i + 1 < starts.size()) ? starts[i + 1] : max_pc;
+        fn.from_entry_point = entry_starts.count(fn.start_pc) != 0;
+        fn.from_region_start = region_starts.count(fn.start_pc) != 0;
+        fn.from_direct_call = direct_call_starts.count(fn.start_pc) != 0;
+        fn.from_post_return_heuristic = post_return_starts.count(fn.start_pc) != 0;
         const auto sym = symbol_hints.find(fn.start_pc);
         if (sym != symbol_hints.end() && !sym->second.empty()) {
             fn.name = sym->second;

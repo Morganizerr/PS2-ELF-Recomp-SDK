@@ -42,6 +42,7 @@ enum class ExceptionCode : u32 {
     Breakpoint = 9,
     ReservedInstruction = 10,
     ArithmeticOverflow = 12,
+    Trap = 13,
     UnsupportedInstruction = 0x200,
 };
 
@@ -62,15 +63,25 @@ struct TraceEntry {
     bool interpreted = false;
 };
 
+struct TlbEntry {
+    u32 page_mask = 0;
+    u32 entry_hi = 0;
+    u32 entry_lo0 = 0;
+    u32 entry_lo1 = 0;
+};
+
 struct EeSnapshot {
     u32 version = 1;
     ExecutionMode mode = ExecutionMode::Mixed;
     std::array<Reg128, 32> gpr{};
     std::array<u32, 32> cop0{};
+    std::array<TlbEntry, 48> tlb{};
     std::array<u32, 32> cop1_ctrl{};
     std::array<float, 32> fpr{};
     float fpu_acc = 0.0f;
     bool fpu_cond = false;
+    u8 fpu_cond_flags = 0;
+    bool cop0_branch_condition = false;
     bool interrupts_enabled = false;
     u64 hi = 0, lo = 0;
     u64 hi1 = 0, lo1 = 0;
@@ -141,6 +152,9 @@ public:
     void ExecMtsa(u8 rs) noexcept { SetSa(GetGprU32(rs)); }
 
     // Multiply/Divide helpers (shared by generated code and interpreter)
+    void ExecMadd(u8 rs, u8 rt, u8 rd, bool is_unsigned) noexcept;
+    void ExecMfc2(u8 rt, u8 fs, u8 lane) noexcept;
+    void ExecMtc2(u8 rt, u8 fs, u8 lane) noexcept;
     void ExecMult(u8 rs, u8 rt) noexcept;
     void ExecMultu(u8 rs, u8 rt) noexcept;
     void ExecDiv(u8 rs, u8 rt) noexcept;
@@ -152,10 +166,25 @@ public:
 
     // COP0 registers & interrupt enable state (EI / DI)
     [[nodiscard]] u32 GetCop0(u8 reg) const noexcept;
+    // External EE/DMA integration updates the COP0 branch-condition signal.
+    [[nodiscard]] bool GetCop0BranchCondition() const noexcept { return cop0_branch_condition_; }
+    void SetCop0BranchCondition(bool value) noexcept { cop0_branch_condition_ = value; }
     void SetCop0(u8 reg, u32 value) noexcept;
     [[nodiscard]] bool InterruptsEnabled() const noexcept { return interrupts_enabled_; }
+    // True when an enabled external/internal Cause.IP line is eligible for EE
+    // interrupt acceptance.
+    [[nodiscard]] bool HasAcceptableInterrupt() const noexcept;
+    // Accept one pending interrupt at an instruction boundary and enter the
+    // general exception vector. Returns false when no interrupt is eligible.
+    // BEV selects the bootstrap vector; callers may override either vector.
+    bool TryAcceptInterrupt(GuestAddress normal_vector = 0x80000180u,
+                            GuestAddress bootstrap_vector = 0xBFC00380u);
     void SetInterruptsEnabled(bool enabled) noexcept;
     // Execute R5900 ERET semantics (ERL/ErrorEPC takes precedence over EXL/EPC).
+    void ExecTlbr() noexcept;
+    void ExecTlbwi() noexcept;
+    void ExecTlbwr() noexcept;
+    void ExecTlbp() noexcept;
     void ExecEret() noexcept;
 
     // COP1 single-precision FPU registers, accumulator, condition bit, & control regs
@@ -163,8 +192,8 @@ public:
     void SetFpr(u8 reg, float value) noexcept;
     [[nodiscard]] float GetFpuAcc() const noexcept { return fpu_acc_; }
     void SetFpuAcc(float value) noexcept { fpu_acc_ = value; }
-    [[nodiscard]] bool GetFpuCond() const noexcept { return fpu_cond_; }
-    void SetFpuCond(bool cond) noexcept;
+    [[nodiscard]] bool GetFpuCond(u8 cc = 0) const noexcept { return cc < 8 ? ((fpu_cond_flags_ >> cc) & 1u) != 0 : false; }
+    void SetFpuCond(bool cond, u8 cc = 0) noexcept;
     [[nodiscard]] u32 GetCop1Ctrl(u8 reg) const noexcept;
     void SetCop1Ctrl(u8 reg, u32 value) noexcept;
     void ExecMtc1(u8 rt, u8 fs) noexcept;
@@ -200,7 +229,9 @@ public:
     void ExecVu0MacroQ(u8 fs, u8 ft, u8 fsf, u8 ftf, u8 op) noexcept;
     [[nodiscard]] float GetVu0Q() const noexcept { return vu0_q_; }
     using MmioWriteFn = std::function<bool(GuestAddress addr, u64 value, u32 width_bytes)>;
+    using MmioReadFn = std::function<bool(GuestAddress addr, u64& value, u32 width_bytes)>;
     void SetMmioWriteCallback(MmioWriteFn fn) { mmio_write_cb_ = std::move(fn); }
+    void SetMmioReadCallback(MmioReadFn fn) { mmio_read_cb_ = std::move(fn); }
 
     // R5900 MMI 128-bit integer ops
     void ExecMmiPaddb(u8 rd, u8 rs, u8 rt) noexcept;
@@ -240,11 +271,13 @@ public:
     void Write64(GuestAddress addr, u64 value);
     void Write128(GuestAddress addr, Reg128 value);
     bool LoadBuffer(GuestAddress vaddr, const u8* src, std::size_t size);
+    bool ClearBuffer(GuestAddress vaddr, std::size_t size);
     [[nodiscard]] std::size_t MainRamSize() const noexcept { return main_ram_.size(); }
 
     // Function dispatch & hooks
     void RegisterFunction(GuestAddress vaddr, FunctionHandler fn);
     [[nodiscard]] bool HasFunction(GuestAddress vaddr) const;
+    [[nodiscard]] std::size_t RegisteredFunctionCount() const noexcept { return dispatch_table_.size(); }
     void DispatchCall(GuestAddress vaddr);
     void SetSyscallHandler(SyscallHandler handler);
     void SetUnsupportedHandler(UnsupportedHandler handler);
@@ -285,15 +318,19 @@ private:
     ExecutionMode mode_ = ExecutionMode::Mixed;
     std::array<Reg128, 32> gpr_{};
     std::array<u32, 32> cop0_{};
+    std::array<TlbEntry, 48> tlb_{};
     std::array<u32, 32> cop1_ctrl_{};
     std::array<Reg128, 32> cop2_vf_{};
     std::array<float, 4> vu0_acc_{};
     float vu0_q_ = 1.0f;
     MmioWriteFn mmio_write_cb_{};
+    MmioReadFn mmio_read_cb_{};
     std::array<u32, 32> cop2_ctrl_{};
     std::array<float, 32> fpr_{};
     float fpu_acc_ = 0.0f;
     bool fpu_cond_ = false;
+    u8 fpu_cond_flags_ = 0;
+    bool cop0_branch_condition_ = false;
     bool interrupts_enabled_ = false;
     u64 hi_ = 0, lo_ = 0;
     u64 hi1_ = 0, lo1_ = 0;

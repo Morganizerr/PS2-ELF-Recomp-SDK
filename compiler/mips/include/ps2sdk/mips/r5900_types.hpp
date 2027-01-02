@@ -50,12 +50,14 @@ enum class Opcode {
     // Special / R-Type
     Nop,
     Sll, Srl, Sra, Sllv, Srlv, Srav,
-    Jr, Jalr, Movz, Movn, Syscall, Break, Sync,
+    Jr, Jalr, Movz, Movn, Movci, Syscall, Break, Sync,
+    Tge, Tgeu, Tlt, Tltu, Teq, Tne,
     Mfhi, Mthi, Mflo, Mtlo,
     // R5900 shift-amount control register transfers (PS2-specific).
     Mfsa, Mtsa,
     Dsllv, Dsrlv, Dsrav,
-    Mult, Multu, Div, Divu,
+    Madd, Maddu, Mult, Multu, Div, Divu,
+    Mfc2, Mtc2,
     Add, Addu, Sub, Subu,
     And, Or, Xor, Nor,
     Slt, Sltu,
@@ -74,7 +76,7 @@ enum class Opcode {
     // J-Type
     J, Jal,
     // COP0
-    Mfc0, Mtc0, Eret, Ei, Di,
+    Mfc0, Mtc0, Bc0f, Bc0t, Bc0fl, Bc0tl, Tlbr, Tlbwi, Tlbwr, Tlbp, Eret, Ei, Di,
     // COP1 (FPU single-precision subset)
     Mfc1, Mtc1, Cfc1, Ctc1,
     Bc1f, Bc1t, Bc1fl, Bc1tl,

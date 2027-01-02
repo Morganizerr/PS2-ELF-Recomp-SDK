@@ -36,6 +36,16 @@ add_executable(ps2sdk_unit_tests
     unit/test_v0152_mmi_semantics.cpp
     unit/test_v0161_mmi_static_lowering.cpp
     unit/test_v0163_vu1_path1.cpp
+    unit/test_v0174_movci_traps.cpp
+    unit/test_v0177_cop0_branches.cpp
+    unit/test_v0180_dmac_mmio.cpp
+    unit/test_v0181_dmac_intc.cpp
+    unit/test_v0182_interrupt_acceptance.cpp
+    unit/test_v0183_interrupt_entry.cpp
+    unit/test_v0184_scheduler_interrupt.cpp
+    unit/test_v0186_coverage.cpp
+    unit/test_v0187_cop0_tlb.cpp
+    unit/test_v0192_disc_boot_loader.cpp
 )
 
 target_link_libraries(ps2sdk_unit_tests PRIVATE

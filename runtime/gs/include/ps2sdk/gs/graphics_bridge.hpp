@@ -54,6 +54,8 @@ public:
     void Init(u32 width, u32 height, Read32Callback read32, Read64Callback read64) {
         read32_ = std::move(read32);
         read64_ = std::move(read64);
+        dmac_.Reset();
+        dmac_.SetRead64Callback(read64_);
         gs_.ConfigureFramebuffer(width, height);
         vram_staging_.clear();
         vram_staging_.reserve(16384);
@@ -130,6 +132,18 @@ public:
 
     bool SubmitDmaGifChain(GuestAddress tadr, std::size_t max_tags = 1024) {
         return dmac_.TriggerChainTransfer(dma::DmaChannelId::Gif, tadr, read64_, max_tags);
+    }
+
+    bool WriteDmacMmio32(GuestAddress address, u32 value) {
+        return dmac_.WriteMmio32(address, value);
+    }
+
+    [[nodiscard]] bool ReadDmacMmio32(GuestAddress address, u32& value) const noexcept {
+        return dmac_.ReadMmio32(address, value);
+    }
+
+    void SetDmacInterruptCallback(dma::DmaController::InterruptCallback callback) {
+        dmac_.SetInterruptCallback(std::move(callback));
     }
 
     gif::GifDecodeStats SubmitGifQwordsU64(std::span<const u64> qwords_u64) {

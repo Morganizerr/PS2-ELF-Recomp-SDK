@@ -41,6 +41,11 @@ struct FunctionInfo {
     GuestAddress end_pc = 0;  // exclusive
     std::string name;
     bool from_symbol = false;
+    // Candidate-start provenance. Multiple sources may identify the same address.
+    bool from_entry_point = false;
+    bool from_region_start = false;
+    bool from_direct_call = false;
+    bool from_post_return_heuristic = false;
     bool is_recursive = false;
     bool has_indirect_call = false;
     bool has_jump_table_hint = false;

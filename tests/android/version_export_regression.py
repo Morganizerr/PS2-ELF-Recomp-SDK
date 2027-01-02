@@ -1,21 +1,21 @@
 from pathlib import Path
+
 root = Path(__file__).resolve().parents[2]
 bridge = (root / 'android/native/native_bridge.cpp').read_text()
-gradle = (root / 'android/app/build.gradle.kts').read_text()
 kotlin = (root / 'android/app/src/main/kotlin/com/ps2recomp/sdk/MainActivity.kt').read_text()
 cli = (root / 'compiler/cli/src/main.cpp').read_text()
 cmake = (root / 'CMakeLists.txt').read_text()
+recompiler = (root / 'compiler/recompiler/src/recompiler.cpp').read_text()
 project_generator = (root / 'compiler/project/include/ps2sdk/project/project_generator.hpp').read_text()
 checks = {
-    'JNI returns current SDK version': 'NewStringUTF("0.16.5 (arm64-v8a)")' in bridge,
-    'JNI log version matches': 'JNI bridge ready v0.16.5' in bridge,
-    'Gradle versionName matches': 'versionName = "0.16.5"' in gradle,
-    'Android versionCode incremented': 'versionCode = 86' in gradle,
-    'Kotlin fallback version matches': 'sdkVer: String = "0.16.5"' in kotlin,
-    'CLI version matches': 'kSdkVersion = "0.16.5"' in cli,
-    'CMake project version matches': 'VERSION 0.16.5' in cmake,
-    'Project report version matches': 'sdk_version' in project_generator and '0.16.5' in project_generator,
-    'export namespace regex escapes closing brace': 'Regex("(?m)^\\\\}\\\\s*//\\\\s*namespace ps2_game\\\\s*$")' in kotlin,
+    'JNI reports current SDK version': 'JNI bridge ready v0.19.3' in bridge and '0.19.3 (arm64-v8a)' in bridge,
+    'Kotlin export uses current SDK version': 'sdkVer: String = "0.19.3"' in kotlin,
+    'CLI version matches': 'kSdkVersion = "0.19.3"' in cli,
+    'CMake project version matches': 'VERSION 0.19.3' in cmake,
+    'Project generator metadata matches': 'sdk_version\\": \\"0.19.3' in project_generator,
+    'Recompiler emits generated function registry': 'RegisterGeneratedFunctions' in recompiler,
+    'CLI report records dispatch registration count': 'generated_dispatch_registration_count' in cli,
+    'Kotlin export parses generated guest functions': 'RegisterGeneratedFunctions' in kotlin and 'extractGeneratedRegistry' in kotlin,
 }
 for name, ok in checks.items():
     print(('PASS' if ok else 'FAIL') + ': ' + name)

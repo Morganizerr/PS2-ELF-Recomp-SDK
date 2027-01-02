@@ -15,6 +15,7 @@
 #include "ps2sdk/vu/vector_unit.hpp"
 #include "ps2sdk/vulkan/vk_backend.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cctype>
 #include <cstdlib>
@@ -22,14 +23,16 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace {
 
-constexpr std::string_view kSdkVersion = "0.16.5";
+constexpr std::string_view kSdkVersion = "0.19.3";
 
 void PrintGlobalHelp() {
     std::cout
@@ -166,20 +169,120 @@ std::string FormatRecompileJsonReport(
     const std::string& input_path,
     const ps2sdk::recompiler::RecompileOutput& r) {
     std::ostringstream oss;
+    std::size_t statically_reachable_unsupported = 0;
+    std::size_t suspected_embedded_data = 0;
+    for (const auto& u : r.unsupported_report) {
+        if (u.suspected_embedded_data) ++suspected_embedded_data;
+        if (u.reachable_from_function_entry) statically_reachable_unsupported += u.count;
+    }
+    const std::size_t not_statically_reachable_unsupported =
+        r.unsupported_instructions >= statically_reachable_unsupported
+            ? r.unsupported_instructions - statically_reachable_unsupported : 0;
     oss << "{\n"
         << "  \"sdk_version\": \"" << kSdkVersion << "\",\n"
         << "  \"source\": \"" << ps2sdk::Logger::EscapeJson(input_path) << "\",\n"
-        << "  \"function_count\": " << r.function_count << ",\n"
+        << "  \"generated_function_count\": " << r.function_count << ",\n"
+        << "  \"generated_region_count\": " << r.function_count << ",\n"
+        << "  \"generated_region_wrappers\": " << r.function_count << ",\n"
+        << "  \"generated_dispatch_registration_count\": " << r.function_count << ",\n"
+        << "  \"functions_analyzed\": " << r.functions_analyzed << ",\n"
+        << "  \"function_start_provenance\": {\n"
+        << "    \"entry_point\": " << r.function_starts_from_entry_point << ",\n"
+        << "    \"region_start\": " << r.function_starts_from_region_start << ",\n"
+        << "    \"direct_call_target\": " << r.function_starts_from_direct_call << ",\n"
+        << "    \"post_return_heuristic\": " << r.function_starts_from_post_return_heuristic << ",\n"
+        << "    \"symbol\": " << r.function_starts_from_symbol << "\n"
+        << "  },\n"
         << "  \"translated_instructions\": " << r.translated_instructions << ",\n"
         << "  \"unsupported_instructions\": " << r.unsupported_instructions << ",\n"
-        << "  \"unsupported\": [\n";
+        << "  \"unsupported_reachable_from_function_entry\": " << statically_reachable_unsupported << ",\n"
+        << "  \"unsupported_not_statically_reachable\": " << not_statically_reachable_unsupported << ",\n"
+        << "  \"suspected_embedded_data_heuristic_count\": " << suspected_embedded_data << ",\n"
+        << "  \"embedded_data_heuristic_note\": \"Heuristic candidates remain unsupported and are never silently excluded from recompilation.\",\n"
+        << "  \"confirmed_unsupported\": " << r.confirmed_unsupported << ",\n"
+        << "  \"probable_unsupported\": " << r.probable_unsupported << ",\n"
+        << "  \"unknown_unsupported\": " << r.unknown_unsupported << ",\n"
+        << "  \"function_emission_complete\": " << (r.function_count >= r.functions_analyzed ? "true" : "false") << ",\n"
+        << "  \"export_ready_for_porting\": " << (r.unsupported_instructions == 0 && r.function_count >= r.functions_analyzed ? "true" : "false") << ",\n"
+        << "  \"unsupported_analysis_note\": \"Reachability is based on statically known CFG edges; unreachable entries are not automatically classified as data. Executable-section membership does not prove every 32-bit word is an instruction.\",\n"
+        << "  \"unsupported_opcode_summary\": [\n";
+    struct OpcodeSummary { std::size_t total = 0; std::size_t reachable = 0; std::size_t not_reachable = 0; };
+    std::map<unsigned, OpcodeSummary> opcode_summary;
+    std::map<std::string, OpcodeSummary> category_summary;
+    for (const auto& u : r.unsupported_report) {
+        auto& op = opcode_summary[u.primary_opcode];
+        auto& cat = category_summary[u.category];
+        op.total += u.count; cat.total += u.count;
+        if (u.reachable_from_function_entry) { op.reachable += u.count; cat.reachable += u.count; }
+        else { op.not_reachable += u.count; cat.not_reachable += u.count; }
+    }
+    std::size_t summary_index = 0;
+    for (const auto& [opcode, stats] : opcode_summary) {
+        oss << "    {\"primary_opcode\":\"0x" << std::hex << std::setw(2) << std::setfill('0') << opcode
+            << std::dec << "\",\"count\":" << stats.total
+            << ",\"statically_reachable\":" << stats.reachable
+            << ",\"not_statically_reachable\":" << stats.not_reachable << "}"
+            << (++summary_index < opcode_summary.size() ? "," : "") << "\n";
+    }
+    oss << "  ],\n  \"unsupported_category_summary\": [\n";
+    summary_index = 0;
+    for (const auto& [category, stats] : category_summary) {
+        oss << "    {\"category\":\"" << ps2sdk::Logger::EscapeJson(category)
+            << "\",\"count\":" << stats.total
+            << ",\"statically_reachable\":" << stats.reachable
+            << ",\"not_statically_reachable\":" << stats.not_reachable << "}"
+            << (++summary_index < category_summary.size() ? "," : "") << "\n";
+    }
+    oss << "  ],\n  \"unsupported_subopcode_summary\": [\n";
+    struct SubopcodeSummary { std::size_t total = 0; std::size_t reachable = 0; };
+    std::map<std::tuple<unsigned, unsigned, unsigned>, SubopcodeSummary> subopcode_summary;
+    std::map<ps2sdk::u32, SubopcodeSummary> raw_encoding_summary;
+    for (const auto& u : r.unsupported_report) {
+        const unsigned rs = (u.raw >> 21u) & 0x1Fu;
+        const unsigned funct = u.raw & 0x3Fu;
+        auto& sub = subopcode_summary[{u.primary_opcode, rs, funct}];
+        sub.total += u.count;
+        if (u.reachable_from_function_entry) sub.reachable += u.count;
+        auto& raw = raw_encoding_summary[u.raw];
+        raw.total += u.count;
+        if (u.reachable_from_function_entry) raw.reachable += u.count;
+    }
+    summary_index = 0;
+    for (const auto& [key, stats] : subopcode_summary) {
+        const auto [opcode, rs, funct] = key;
+        oss << "    {\"primary_opcode\":\"0x" << std::hex << std::setw(2) << std::setfill('0') << opcode
+            << "\",\"rs\":" << std::dec << rs << ",\"funct\":" << funct
+            << ",\"count\":" << stats.total << ",\"statically_reachable\":" << stats.reachable << "}"
+            << (++summary_index < subopcode_summary.size() ? "," : "") << "\n";
+    }
+    oss << "  ],\n  \"raw_encoding_frequency_summary\": [\n";
+    std::vector<std::pair<ps2sdk::u32, SubopcodeSummary>> raw_sorted(raw_encoding_summary.begin(), raw_encoding_summary.end());
+    std::sort(raw_sorted.begin(), raw_sorted.end(), [](const auto& a, const auto& b) {
+        return a.second.total > b.second.total;
+    });
+    const std::size_t raw_limit = std::min<std::size_t>(64, raw_sorted.size());
+    for (std::size_t i = 0; i < raw_limit; ++i) {
+        const auto& [raw, stats] = raw_sorted[i];
+        oss << "    {\"raw\":\"0x" << std::hex << std::setw(8) << std::setfill('0') << raw
+            << "\",\"count\":" << std::dec << stats.total
+            << ",\"statically_reachable\":" << stats.reachable << "}"
+            << (i + 1 < raw_limit ? "," : "") << "\n";
+    }
+    oss << "  ],\n  \"unsupported\": [\n";
     for (std::size_t i = 0; i < r.unsupported_report.size(); ++i) {
         const auto& u = r.unsupported_report[i];
         oss << "    {\"pc\":\"0x" << std::hex << std::setw(8) << std::setfill('0') << u.pc
             << "\",\"raw\":\"0x" << std::setw(8) << u.raw
             << "\",\"opcode\":\"0x" << std::setw(2) << static_cast<int>(u.primary_opcode)
             << std::dec << "\",\"category\":\"" << ps2sdk::Logger::EscapeJson(u.category)
-            << "\",\"reason\":\"" << ps2sdk::Logger::EscapeJson(u.reason) << "\"}"
+            << "\",\"reason\":\"" << ps2sdk::Logger::EscapeJson(u.reason)
+            << "\",\"confidence\":\"" << ps2sdk::elf::CodeConfidenceToString(u.confidence)
+            << "\",\"source_region\":\"" << ps2sdk::Logger::EscapeJson(u.source_region)
+            << "\",\"function\":\"" << ps2sdk::Logger::EscapeJson(u.function_name)
+            << "\",\"count\":" << u.count
+            << ",\"reachable_from_function_entry\":" << (u.reachable_from_function_entry ? "true" : "false")
+            << ",\"suspected_embedded_data\":" << (u.suspected_embedded_data ? "true" : "false")
+            << ",\"data_heuristic_reason\":\"" << ps2sdk::Logger::EscapeJson(u.data_heuristic_reason) << "\"}"
             << (i + 1 < r.unsupported_report.size() ? "," : "") << "\n";
     }
     oss << "  ]\n}\n";
@@ -190,11 +293,14 @@ int CmdRecompile(const std::vector<std::string>& args) {
     std::string input_path;
     std::string out_path = "recompiled_game.cpp";
     std::string report_path;
+    bool require_complete = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--out" && i + 1 < args.size()) out_path = args[++i];
         else if (args[i] == "--report" && i + 1 < args.size()) report_path = args[++i];
+        else if (args[i] == "--require-complete") require_complete = true;
         else if (args[i] == "-h" || args[i] == "--help") {
-            std::cout << "Usage: ps2recomp recompile <path-to-elf> [--out <output.cpp>] [--report <report.json>]\n";
+            std::cout << "Usage: ps2recomp recompile <path-to-elf|iso|bin> [--out <output.cpp>] [--report <report.json>] [--require-complete]\n"
+                      << "  --require-complete  Return failure when any instruction remains unsupported.\n";
             return 0;
         } else if (input_path.empty()) {
             input_path = args[i];
@@ -261,9 +367,19 @@ int CmdRecompile(const std::vector<std::string>& args) {
         rep << FormatRecompileJsonReport(input_path, recomp.Value());
     }
 
+    if (require_complete && (recomp.Value().unsupported_instructions != 0 ||
+                             recomp.Value().function_count < recomp.Value().functions_analyzed)) {
+        ps2sdk::Logger::Instance().Error(
+            "cli", "Strict recompilation failed: " + std::to_string(recomp.Value().unsupported_instructions) +
+                       " unsupported instruction(s); " + std::to_string(recomp.Value().functions_analyzed) +
+                       " functions analyzed but only " + std::to_string(recomp.Value().function_count) +
+                       " generated function(s). Output and report were retained for analysis.");
+        return 2;
+    }
+
     ps2sdk::Logger::Instance().Info(
         "cli",
-        "Recompiled " + std::to_string(recomp.Value().function_count) + " region(s), " +
+        "Recompiled " + std::to_string(recomp.Value().function_count) + " function(s), " +
             std::to_string(recomp.Value().translated_instructions) + " translated, " +
             std::to_string(recomp.Value().unsupported_instructions) + " unsupported -> " + out_path);
     return 0;
@@ -449,31 +565,80 @@ int CmdDisassemble(const std::vector<std::string>& args) {
 int CmdProjectCreate(const std::vector<std::string>& args) {
     ps2sdk::GameProfile profile;
     std::string out_dir = "game_project";
-    std::string elf_path;
+    std::string input_path;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--id" && i + 1 < args.size()) profile.game_id = args[++i];
         else if (args[i] == "--region" && i + 1 < args.size()) profile.region = args[++i];
         else if (args[i] == "--title" && i + 1 < args.size()) profile.title = args[++i];
         else if (args[i] == "--out" && i + 1 < args.size()) out_dir = args[++i];
-        else if (args[i] == "--elf" && i + 1 < args.size()) elf_path = args[++i];
-    }
-    profile.elf_path = elf_path;
-    ps2sdk::recompiler::RecompileOutput recomp;
-    if (!elf_path.empty()) {
-        const auto bytes = ReadFileAll(elf_path);
-        const auto analysis = ps2sdk::elf::ElfAnalyzer::AnalyzeBuffer(bytes, elf_path);
-        if (analysis.Ok() && analysis.Value().valid_ps2_elf) {
-            const auto r = ps2sdk::recompiler::StaticRecompiler::RecompileBuffer(bytes, analysis.Value());
-            if (r.Ok()) recomp = r.Value();
+        else if ((args[i] == "--input" || args[i] == "--elf") && i + 1 < args.size()) input_path = args[++i];
+        else if (args[i] == "-h" || args[i] == "--help") {
+            std::cout << "Usage: ps2recomp project --input <elf|iso|bin> --id <GAME_ID> [--title <TITLE>] [--region <REGION>] [--out <directory>]\n"
+                      << "       --elf remains as a compatibility alias for --input.\n";
+            return 0;
+        } else {
+            ps2sdk::Logger::Instance().Error("cli", "Unknown project option: " + args[i]);
+            return 1;
         }
     }
-    const auto gen = ps2sdk::project::ProjectGenerator::Generate(out_dir, profile, recomp);
+
+    if (input_path.empty()) {
+        ps2sdk::Logger::Instance().Error("cli", "A game input is required. Use --input <ELF|ISO|BIN>.");
+        return 1;
+    }
+    if (!std::filesystem::exists(input_path)) {
+        ps2sdk::Logger::Instance().Error("cli", "Game input does not exist: " + input_path);
+        return 1;
+    }
+
+    std::vector<ps2sdk::u8> elf_bytes;
+    const auto head = ReadFileHead(input_path, 64u * 1024u);
+    if (head.size() >= 4 && head[0] == 0x7F && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') {
+        elf_bytes = ReadFileAll(input_path);
+    } else {
+        ps2sdk::cdvd::Iso9660Extractor disc;
+        const auto boot = disc.ReadSystemCnf(input_path);
+        if (!boot.Ok() || boot.Value().boot2_path.empty()) {
+            ps2sdk::Logger::Instance().Error("cli", "Input is not a valid ELF or readable PS2 ISO/BIN with SYSTEM.CNF BOOT2.");
+            return 1;
+        }
+        const auto extracted = disc.ExtractFile(input_path, boot.Value().boot2_path);
+        if (!extracted.Ok()) {
+            ps2sdk::Logger::Instance().Error("cli", "Failed to extract BOOT2: " + extracted.GetError().message);
+            return 1;
+        }
+        elf_bytes = extracted.Value();
+        std::cout << "Extracted BOOT2: " << boot.Value().boot2_path << " (" << elf_bytes.size() << " bytes)\n";
+    }
+
+    if (elf_bytes.empty()) {
+        ps2sdk::Logger::Instance().Error("cli", "Game input produced an empty ELF.");
+        return 1;
+    }
+    const auto analysis = ps2sdk::elf::ElfAnalyzer::AnalyzeBuffer(elf_bytes, input_path);
+    if (!analysis.Ok() || !analysis.Value().valid_ps2_elf) {
+        ps2sdk::Logger::Instance().Error("cli", "Game input did not contain a valid PS2 ELF32 executable.");
+        return 1;
+    }
+    const auto r = ps2sdk::recompiler::StaticRecompiler::RecompileBuffer(elf_bytes, analysis.Value());
+    if (!r.Ok()) {
+        ps2sdk::Logger::Instance().Error("cli", "ELF recompilation failed: " + r.GetError().message);
+        return 1;
+    }
+
+    profile.elf_path = input_path;
+    const auto gen = ps2sdk::project::ProjectGenerator::Generate(out_dir, profile, r.Value());
     if (!gen.Ok()) {
         ps2sdk::Logger::Instance().Error("cli", gen.GetError().message);
         return 1;
     }
     std::cout << "Generated per-game project in " << gen.Value().root_dir.string()
-              << " (" << gen.Value().files_written << " files)\n";
+              << " (" << gen.Value().files_written << " files); "
+              << r.Value().translated_instructions << " translated, "
+              << r.Value().unsupported_instructions << " unsupported.\n";
+    if (r.Value().unsupported_instructions != 0) {
+        std::cout << "PORTING STATUS: NOT READY — resolve unsupported instructions before treating this export as port-ready.\n";
+    }
     return 0;
 }
 

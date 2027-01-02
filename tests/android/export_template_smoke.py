@@ -52,7 +52,13 @@ with tempfile.TemporaryDirectory(prefix="ps2sdk-export-smoke-") as tmp:
     )
     (generated / "include/regions.hpp").write_text(
         '#pragma once\n#include "ps2sdk/ee/ee_runtime.hpp"\n'
-        'namespace ps2_game { void region_100000(ps2sdk::ee::EeRuntime& ee); }\n'
+        'namespace ps2_game { void region_100000(ps2sdk::ee::EeRuntime& ee); '
+        'void RegisterGeneratedFunctions(ps2sdk::ee::EeRuntime& ee); }\n'
+    )
+    (generated / "registry.cpp").write_text(
+        '#include "regions.hpp"\n'
+        'namespace ps2_game { void RegisterGeneratedFunctions(ps2sdk::ee::EeRuntime& ee) '
+        '{ ee.RegisterFunction(0x00100000u, region_100000); } }\n'
     )
     (generated / "include/game_config.hpp").write_text(
         '#pragma once\n#include <cstddef>\n#include <cstdint>\n'
@@ -65,6 +71,8 @@ with tempfile.TemporaryDirectory(prefix="ps2sdk-export-smoke-") as tmp:
     subprocess.run(["cmake", "-S", str(cpp), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release"], check=True)
     subprocess.run(["cmake", "--build", str(build), "--parallel", "2"], check=True)
     result = subprocess.run([str(build / "ps2nativeport_host")], check=True, text=True, capture_output=True)
-    if "ExportSmoke" not in result.stdout or "Region functions: 1" not in result.stdout:
+    if ("ExportSmoke" not in result.stdout or "Guest functions: 1" not in result.stdout or
+            "Registered EE dispatch entries: 1" not in result.stdout or
+            "PASS: generated dispatch and ELF PT_LOAD/BSS loader executed" not in result.stdout):
         raise SystemExit(f"Unexpected smoke output: {result.stdout}")
 print("PASS: embedded export sources match SDK; generated host project compiles and runs")

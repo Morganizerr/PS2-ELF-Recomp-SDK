@@ -20,6 +20,13 @@ struct UnsupportedInstructionRecord {
     std::string source_region;
     std::string function_name;
     std::size_t count = 1;
+    // True when the containing basic block is reachable from this function's
+    // entry through statically known CFG edges. False is not proof of data.
+    bool reachable_from_function_entry = false;
+    // Heuristic only: suspicious byte patterns may be embedded tables/strings
+    // located inside executable sections. They remain unsupported until proven otherwise.
+    bool suspected_embedded_data = false;
+    std::string data_heuristic_reason;
 };
 
 struct RecompileOptions {
@@ -31,6 +38,12 @@ struct RecompileOutput {
     std::string cpp_source;
     std::size_t function_count = 0;
     std::size_t functions_analyzed = 0;
+    // Candidate function-start provenance counters; overlapping categories are intentional.
+    std::size_t function_starts_from_entry_point = 0;
+    std::size_t function_starts_from_region_start = 0;
+    std::size_t function_starts_from_direct_call = 0;
+    std::size_t function_starts_from_post_return_heuristic = 0;
+    std::size_t function_starts_from_symbol = 0;
     std::size_t translated_instructions = 0;
     std::size_t unsupported_instructions = 0;
     std::size_t confirmed_unsupported = 0;

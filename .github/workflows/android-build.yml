@@ -22,7 +22,7 @@ jobs:
       - name: Set up Android SDK & NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-34 build-tools;34.0.0 cmake;3.22.1 ndk;26.3.11579264'
+          packages: 'platforms;android-35 build-tools;35.0.0 cmake;3.22.1 ndk;26.3.11579264'
 
       - name: Install Ninja
         run: |
@@ -33,6 +33,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
+      - name: Validate Android project metadata
+        run: python3 tools/validate_sdk_release.py
 
       - name: Build Debug APK (arm64-v8a)
         working-directory: android

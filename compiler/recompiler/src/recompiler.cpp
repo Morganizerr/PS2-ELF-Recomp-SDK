@@ -3,10 +3,16 @@
 #include "ps2sdk/analysis/cfg.hpp"
 #include "ps2sdk/mips/r5900_decoder.hpp"
 
+#include <bit>
+#include <cmath>
 #include <iomanip>
+#include <queue>
+#include <unordered_set>
 #include <set>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace ps2sdk::recompiler {
 
@@ -49,12 +55,56 @@ std::string BranchCondition(const mips::DecodedInstruction& d) {
         case mips::Opcode::Bgezl:
         case mips::Opcode::Bgezal:
         case mips::Opcode::Bgezall: return rs64d + " >= 0";
+        case mips::Opcode::Bc0f:
+        case mips::Opcode::Bc0fl:   return "!ee.GetCop0BranchCondition()";
+        case mips::Opcode::Bc0t:
+        case mips::Opcode::Bc0tl:   return "ee.GetCop0BranchCondition()";
         case mips::Opcode::Bc1f:
-        case mips::Opcode::Bc1fl:   return "!ee.GetFpuCond()";
+        case mips::Opcode::Bc1fl:   return "!ee.GetFpuCond(" + std::to_string((d.rt >> 2) & 7u) + ")";
         case mips::Opcode::Bc1t:
-        case mips::Opcode::Bc1tl:   return "ee.GetFpuCond()";
+        case mips::Opcode::Bc1tl:   return "ee.GetFpuCond(" + std::to_string((d.rt >> 2) & 7u) + ")";
         default:                    return {};
     }
+}
+
+bool LooksLikeEmbeddedDataWord(u32 raw, std::string& reason) {
+    unsigned printable = 0;
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        const unsigned char c = static_cast<unsigned char>((raw >> shift) & 0xFFu);
+        if ((c >= 0x20u && c <= 0x7Eu) || c == 0x09u) ++printable;
+    }
+    if (printable >= 3) {
+        reason = "three_or_more_printable_bytes";
+        return true;
+    }
+    const u8 b0 = static_cast<u8>(raw & 0xFFu);
+    const u8 b1 = static_cast<u8>((raw >> 8) & 0xFFu);
+    const u8 b2 = static_cast<u8>((raw >> 16) & 0xFFu);
+    const u8 b3 = static_cast<u8>((raw >> 24) & 0xFFu);
+    if (b0 == b1 && b1 == b2 && b2 == b3) {
+        reason = "all_bytes_identical";
+        return true;
+    }
+    if (b0 == b1 && b2 == b3) {
+        reason = "repeated_byte_pairs";
+        return true;
+    }
+
+    // COP0 CO-format words in an executable segment can be ordinary IEEE-754
+    // constants misidentified as instructions when a data table is embedded
+    // in code. Flag only plausible finite float values as candidates; never
+    // suppress them or change translation/readiness decisions.
+    const u8 primary_opcode = static_cast<u8>((raw >> 26) & 0x3Fu);
+    const u8 cop0_rs = static_cast<u8>((raw >> 21) & 0x1Fu);
+    if (primary_opcode == 0x10u && cop0_rs == 0x10u) {
+        const float value = std::bit_cast<float>(raw);
+        const float magnitude = std::fabs(value);
+        if (std::isfinite(value) && magnitude >= 0.01f && magnitude <= 1000000.0f) {
+            reason = "plausible_ieee754_float_in_cop0_co_encoding";
+            return true;
+        }
+    }
+    return false;
 }
 
 bool IsBranchAndLink(mips::Opcode op) noexcept {
@@ -82,6 +132,10 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::Di:      return "ee.SetInterruptsEnabled(false);";
         case mips::Opcode::Mfc0:    return GprSet(d.rt, "ee.GetCop0(" + std::to_string(d.rd) + ")");
         case mips::Opcode::Mtc0:    return "ee.SetCop0(" + std::to_string(d.rd) + ", " + rt + ");";
+        case mips::Opcode::Tlbr:    return "ee.ExecTlbr();";
+        case mips::Opcode::Tlbwi:   return "ee.ExecTlbwi();";
+        case mips::Opcode::Tlbwr:   return "ee.ExecTlbwr();";
+        case mips::Opcode::Tlbp:    return "ee.ExecTlbp();";
         case mips::Opcode::Eret:    return "ee.ExecEret(); return;";
         case mips::Opcode::Addu:    return GprSet(d.rd, rs + " + " + rt);
         case mips::Opcode::Add:     return GprSet(d.rd, "static_cast<uint32_t>(" + rsd + " + " + rtd + ")");
@@ -95,8 +149,21 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::Or:      return GprSet64(d.rd, rs64 + " | " + rt64);
         case mips::Opcode::Xor:     return GprSet64(d.rd, rs64 + " ^ " + rt64);
         case mips::Opcode::Nor:     return GprSet64(d.rd, "~(" + rs64 + " | " + rt64 + ")");
-        case mips::Opcode::Movz:    return "if (" + rt64 + " == 0) { " + GprSet64(d.rd, rs64) + " }";
-        case mips::Opcode::Movn:    return "if (" + rt64 + " != 0) { " + GprSet64(d.rd, rs64) + " }";
+        case mips::Opcode::Movz:    return d.rd == 0 ? "/* movz destination is $zero; no write */" : "if (" + rt64 + " == 0) { " + GprSet64(d.rd, rs64) + " }";
+        case mips::Opcode::Movn:    return d.rd == 0 ? "/* movn destination is $zero; no write */" : "if (" + rt64 + " != 0) { " + GprSet64(d.rd, rs64) + " }";
+        case mips::Opcode::Movci: {
+            const auto cc = static_cast<unsigned>((d.rt >> 2) & 7u);
+            const bool move_if_true = (d.rt & 1u) != 0;
+            const std::string cond = "ee.GetFpuCond(" + std::to_string(cc) + ")";
+            return d.rd == 0 ? "/* movci destination is $zero; no write */" :
+                "if (" + cond + (move_if_true ? ") { " : " == false) { ") + GprSet64(d.rd, rs64) + " }";
+        }
+        case mips::Opcode::Tge:  return "if (" + rs64d + " >= " + rt64d + ") ee.RaiseException(ps2sdk::ee::ExceptionCode::Trap, " + Hex32(d.pc) + ");";
+        case mips::Opcode::Tgeu: return "if (" + rs64 + " >= " + rt64 + ") ee.RaiseException(ps2sdk::ee::ExceptionCode::Trap, " + Hex32(d.pc) + ");";
+        case mips::Opcode::Tlt:  return "if (" + rs64d + " < " + rt64d + ") ee.RaiseException(ps2sdk::ee::ExceptionCode::Trap, " + Hex32(d.pc) + ");";
+        case mips::Opcode::Tltu: return "if (" + rs64 + " < " + rt64 + ") ee.RaiseException(ps2sdk::ee::ExceptionCode::Trap, " + Hex32(d.pc) + ");";
+        case mips::Opcode::Teq:  return "if (" + rs64 + " == " + rt64 + ") ee.RaiseException(ps2sdk::ee::ExceptionCode::Trap, " + Hex32(d.pc) + ");";
+        case mips::Opcode::Tne:  return "if (" + rs64 + " != " + rt64 + ") ee.RaiseException(ps2sdk::ee::ExceptionCode::Trap, " + Hex32(d.pc) + ");";
         case mips::Opcode::Sll:     return GprSet(d.rd, rt + " << " + std::to_string(d.sa));
         case mips::Opcode::Srl:     return GprSet(d.rd, rt + " >> " + std::to_string(d.sa));
         case mips::Opcode::Sra:     return GprSet(d.rd, "static_cast<uint32_t>(" + rtd + " >> " + std::to_string(d.sa) + ")");
@@ -124,6 +191,10 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::Mflo1:   return GprSet64(d.rd, "ee.GetLo1()");
         case mips::Opcode::Mthi1:   return "ee.SetHi1(" + rs64 + ");";
         case mips::Opcode::Mtlo1:   return "ee.SetLo1(" + rs64 + ");";
+        case mips::Opcode::Madd:    return "ee.ExecMadd(" + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ", " + std::to_string(d.rd) + ", false);";
+        case mips::Opcode::Maddu:   return "ee.ExecMadd(" + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ", " + std::to_string(d.rd) + ", true);";
+        case mips::Opcode::Mfc2:    return "ee.ExecMfc2(" + std::to_string(d.rt) + ", " + std::to_string(d.rd) + ", " + std::to_string(d.sa) + ");";
+        case mips::Opcode::Mtc2:    return "ee.ExecMtc2(" + std::to_string(d.rt) + ", " + std::to_string(d.rd) + ", " + std::to_string(d.sa) + ");";
         case mips::Opcode::Mult:    return "ee.ExecMult(" + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ");";
         case mips::Opcode::Multu:   return "ee.ExecMultu(" + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ");";
         case mips::Opcode::Div:     return "ee.ExecDiv(" + std::to_string(d.rs) + ", " + std::to_string(d.rt) + ");";
@@ -170,7 +241,7 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::Vrsqrt:   return "ee.ExecVu0MacroQ(" + std::to_string(d.fs) + ", " + std::to_string(d.ft) + ", " + std::to_string((d.raw >> 21) & 3u) + ", " + std::to_string((d.raw >> 23) & 3u) + ", 2);";
         case mips::Opcode::Addi:    return GprSet(d.rt, "static_cast<uint32_t>(" + rsd + " + " + std::to_string(d.imm) + ")");
         case mips::Opcode::Slti:    return GprSet(d.rt, "(" + rs64d + " < " + std::to_string(d.imm) + "LL) ? 1u : 0u");
-        case mips::Opcode::Sltiu:   return GprSet(d.rt, "(" + rs64 + " < static_cast<uint64_t>(" + std::to_string(d.imm) + "LL)) ? 1u : 0u");
+        case mips::Opcode::Sltiu:   return d.imm == 0 ? GprSet(d.rt, "0u") : GprSet(d.rt, "(" + rs64 + " < static_cast<uint64_t>(" + std::to_string(d.imm) + "LL)) ? 1u : 0u");
         case mips::Opcode::Andi:    return GprSet64(d.rt, rs64 + " & " + std::to_string(d.uimm) + "ull");
         case mips::Opcode::Ori:     return GprSet64(d.rt, rs64 + " | " + std::to_string(d.uimm) + "ull");
         case mips::Opcode::Xori:    return GprSet64(d.rt, rs64 + " ^ " + std::to_string(d.uimm) + "ull");
@@ -214,9 +285,9 @@ std::string StaticRecompiler::TranslateInstruction(const mips::DecodedInstructio
         case mips::Opcode::MsubaS:  return "ee.SetFpuAcc(ee.GetFpuAcc() - ee.GetFpr(" + std::to_string(d.fs) + ") * ee.GetFpr(" + std::to_string(d.ft) + "));";
         case mips::Opcode::MaxS:    return "ee.SetFpr(" + std::to_string(d.fd) + ", ee.GetFpr(" + std::to_string(d.fs) + ") > ee.GetFpr(" + std::to_string(d.ft) + ") ? ee.GetFpr(" + std::to_string(d.fs) + ") : ee.GetFpr(" + std::to_string(d.ft) + "));";
         case mips::Opcode::MinS:    return "ee.SetFpr(" + std::to_string(d.fd) + ", ee.GetFpr(" + std::to_string(d.fs) + ") < ee.GetFpr(" + std::to_string(d.ft) + ") ? ee.GetFpr(" + std::to_string(d.fs) + ") : ee.GetFpr(" + std::to_string(d.ft) + "));";
-        case mips::Opcode::CEqS:    return "ee.SetFpuCond(ee.GetFpr(" + std::to_string(d.fs) + ") == ee.GetFpr(" + std::to_string(d.ft) + "));";
-        case mips::Opcode::CLtS:    return "ee.SetFpuCond(ee.GetFpr(" + std::to_string(d.fs) + ") < ee.GetFpr(" + std::to_string(d.ft) + "));";
-        case mips::Opcode::CLeS:    return "ee.SetFpuCond(ee.GetFpr(" + std::to_string(d.fs) + ") <= ee.GetFpr(" + std::to_string(d.ft) + "));";
+        case mips::Opcode::CEqS:    return "ee.SetFpuCond(ee.GetFpr(" + std::to_string(d.fs) + ") == ee.GetFpr(" + std::to_string(d.ft) + "), " + std::to_string((d.raw >> 8) & 7u) + ");";
+        case mips::Opcode::CLtS:    return "ee.SetFpuCond(ee.GetFpr(" + std::to_string(d.fs) + ") < ee.GetFpr(" + std::to_string(d.ft) + "), " + std::to_string((d.raw >> 8) & 7u) + ");";
+        case mips::Opcode::CLeS:    return "ee.SetFpuCond(ee.GetFpr(" + std::to_string(d.fs) + ") <= ee.GetFpr(" + std::to_string(d.ft) + "), " + std::to_string((d.raw >> 8) & 7u) + ");";
         case mips::Opcode::Ctc1:    return "ee.SetCop1Ctrl(" + std::to_string(d.fs) + ", " + rt + ");";
         case mips::Opcode::Cfc1:    return GprSet(d.rt, "ee.GetCop1Ctrl(" + std::to_string(d.fs) + ")");
         case mips::Opcode::Mtc1:    return "ee.ExecMtc1(" + std::to_string(d.rt) + ", " + std::to_string(d.fs) + ");";
@@ -336,11 +407,14 @@ Result<RecompileOutput> StaticRecompiler::RecompileBuffer(
     out.excluded_data_regions = analysis.excluded_data_regions.size();
     out.excluded_data_bytes = analysis.excluded_data_bytes;
     std::ostringstream cpp;
-    cpp << "// Auto-generated by PS2 ELF Recomp SDK Static Recompiler v0.16.5\n";
+    cpp << "// Auto-generated by PS2 ELF Recomp SDK Static Recompiler v0.19.3\n";
     cpp << "// Source: " << analysis.source_path << "\n";
     cpp << "#include \"ps2sdk/ee/ee_runtime.hpp\"\n";
     cpp << "#include <cmath>\n\n";
     cpp << "namespace ps2_game {\n\n";
+
+    std::vector<std::pair<GuestAddress, std::string>> emitted_functions;
+    std::unordered_set<std::string> emitted_names;
 
     for (const auto& reg : analysis.executable_regions) {
         const auto insns_res = elf::ElfAnalyzer::ExtractInstructions(elf_bytes, reg);
@@ -364,17 +438,56 @@ Result<RecompileOutput> StaticRecompiler::RecompileBuffer(
         const auto db = analysis::FunctionAnalyzer::Analyze(analysis.header.entry, decoded, sym_hints);
         out.functions_analyzed += db.functions.size();
 
-        auto ir_mod = ir::IrBuilder::Build("region_" + Hex32(reg.start_vaddr), db.cfg);
-        const auto opt_stats = ir::IrBuilder::Optimize(ir_mod, options.opt_level);
-        out.ir_instruction_count += ir_mod.TotalInstructions();
-        out.ir_opts_applied += opt_stats.total_optimizations;
-        out.ir_opt_stats.dead_zero_writes_removed += opt_stats.dead_zero_writes_removed;
-        out.ir_opt_stats.redundant_moves_removed += opt_stats.redundant_moves_removed;
-        out.ir_opt_stats.nops_removed += opt_stats.nops_removed;
-        out.ir_opt_stats.constants_folded += opt_stats.constants_folded;
-        out.ir_opt_stats.total_optimizations += opt_stats.total_optimizations;
+        // Emit one independently callable C++ function for every discovered guest
+        // function. The previous implementation emitted one wrapper for an entire
+        // executable region, despite reporting thousands of analyzed functions.
+        for (const auto& fn : db.functions) {
+            std::vector<mips::DecodedInstruction> fn_instructions;
+            for (const auto& insn : decoded) {
+                if (insn.pc >= fn.start_pc && insn.pc < fn.end_pc) {
+                    fn_instructions.push_back(insn);
+                }
+            }
+            if (fn_instructions.empty()) continue;
 
-        const auto& cfg = db.cfg;
+            out.function_starts_from_entry_point += fn.from_entry_point ? 1u : 0u;
+            out.function_starts_from_region_start += fn.from_region_start ? 1u : 0u;
+            out.function_starts_from_direct_call += fn.from_direct_call ? 1u : 0u;
+            out.function_starts_from_post_return_heuristic += fn.from_post_return_heuristic ? 1u : 0u;
+            out.function_starts_from_symbol += fn.from_symbol ? 1u : 0u;
+
+            const auto cfg = analysis::CfgBuilder::Build(fn.start_pc, fn_instructions);
+            // Compute static CFG reachability per function. This is diagnostic
+            // provenance only: indirect dispatch and jump tables can make a block
+            // reachable at runtime even when no static edge is available.
+            std::unordered_map<GuestAddress, const analysis::BasicBlock*> block_by_pc;
+            for (const auto& block : cfg.blocks) block_by_pc.emplace(block.start_pc, &block);
+            std::unordered_set<GuestAddress> reachable_blocks;
+            std::queue<GuestAddress> pending_blocks;
+            if (block_by_pc.count(fn.start_pc) != 0) {
+                reachable_blocks.insert(fn.start_pc);
+                pending_blocks.push(fn.start_pc);
+            }
+            while (!pending_blocks.empty()) {
+                const GuestAddress current_pc = pending_blocks.front();
+                pending_blocks.pop();
+                const auto it = block_by_pc.find(current_pc);
+                if (it == block_by_pc.end()) continue;
+                for (const GuestAddress successor : it->second->successors) {
+                    if (block_by_pc.count(successor) != 0 && reachable_blocks.insert(successor).second) {
+                        pending_blocks.push(successor);
+                    }
+                }
+            }
+            auto ir_mod = ir::IrBuilder::Build(fn.name, cfg);
+            const auto opt_stats = ir::IrBuilder::Optimize(ir_mod, options.opt_level);
+            out.ir_instruction_count += ir_mod.TotalInstructions();
+            out.ir_opts_applied += opt_stats.total_optimizations;
+            out.ir_opt_stats.dead_zero_writes_removed += opt_stats.dead_zero_writes_removed;
+            out.ir_opt_stats.redundant_moves_removed += opt_stats.redundant_moves_removed;
+            out.ir_opt_stats.nops_removed += opt_stats.nops_removed;
+            out.ir_opt_stats.constants_folded += opt_stats.constants_folded;
+            out.ir_opt_stats.total_optimizations += opt_stats.total_optimizations;
         std::set<GuestAddress> local_labels;
         for (const auto& bb : cfg.blocks) {
             local_labels.insert(bb.start_pc);
@@ -382,18 +495,46 @@ Result<RecompileOutput> StaticRecompiler::RecompileBuffer(
         std::set<GuestAddress> used_labels;
         for (const auto& bb : cfg.blocks) {
             for (const auto& insn : bb.instructions) {
-                if (insn.is_branch && insn.opcode != mips::Opcode::Jal &&
-                    insn.opcode != mips::Opcode::Jr && insn.opcode != mips::Opcode::Jalr &&
-                    insn.opcode != mips::Opcode::Eret && local_labels.count(insn.target) > 0) {
+                // Emit labels only for targets that the code generator will
+                // actually reference with a local goto. Unsupported branch
+                // encodings are emitted as traps and must not create orphan
+                // labels (which break generated projects under -Werror).
+                const bool emits_local_goto = insn.opcode == mips::Opcode::J ||
+                    (!BranchCondition(insn).empty() && insn.opcode != mips::Opcode::Eret);
+                if (insn.is_branch && emits_local_goto &&
+                    insn.opcode != mips::Opcode::Jal && insn.opcode != mips::Opcode::Jr &&
+                    insn.opcode != mips::Opcode::Jalr && local_labels.count(insn.target) > 0) {
                     used_labels.insert(insn.target);
                 }
             }
         }
 
-        cpp << "void region_" << std::hex << reg.start_vaddr << std::dec
-            << "(ps2sdk::ee::EeRuntime& ee) {\n";
+            std::string emitted_name = fn.name;
+            for (char& ch : emitted_name) {
+                const unsigned char uch = static_cast<unsigned char>(ch);
+                if (!((uch >= 'a' && uch <= 'z') || (uch >= 'A' && uch <= 'Z') ||
+                      (uch >= '0' && uch <= '9') || uch == '_')) ch = '_';
+            }
+            if (emitted_name.empty() || (emitted_name.front() >= '0' && emitted_name.front() <= '9')) {
+                emitted_name = "func_" + emitted_name;
+            }
+            if (!emitted_names.insert(emitted_name).second) {
+                std::ostringstream unique_name;
+                unique_name << emitted_name << "_" << std::hex << fn.start_pc;
+                emitted_name = unique_name.str();
+                emitted_names.insert(emitted_name);
+            }
+            cpp << "void " << emitted_name << "([[maybe_unused]] ps2sdk::ee::EeRuntime& ee) {\n";
+            // Some malformed/over-approximated CFG edges can mark a block as a
+            // local target even when its originating instruction is emitted as
+            // an unsupported trap. Keep those labels warning-clean without
+            // changing runtime control flow by placing compile-time-dead goto
+            // references to every emitted local label.
+            for (const GuestAddress label_pc : used_labels) {
+                cpp << "  if (false) goto L_" << std::hex << label_pc << std::dec << ";\n";
+            }
 
-        for (std::size_t bb_idx = 0; bb_idx < cfg.blocks.size(); ++bb_idx) {
+            for (std::size_t bb_idx = 0; bb_idx < cfg.blocks.size(); ++bb_idx) {
             const auto& bb = cfg.blocks[bb_idx];
             cpp << "  // BasicBlock [" << Hex32(bb.start_pc) << ", " << Hex32(bb.end_pc) << ")\n";
             if (used_labels.count(bb.start_pc) > 0) {
@@ -477,14 +618,19 @@ Result<RecompileOutput> StaticRecompiler::RecompileBuffer(
                                 break;
                             }
                         }
-                        if (reg.confidence == elf::CodeConfidence::ConfirmedCode) ++out.confirmed_unsupported;
+                        if (fn_name.empty()) fn_name = fn.name;
+                        if (fn_name.empty()) fn_name = fn.name;
+                    if (reg.confidence == elf::CodeConfidence::ConfirmedCode) ++out.confirmed_unsupported;
                         else if (reg.confidence == elf::CodeConfidence::ProbableCode) ++out.probable_unsupported;
                         else ++out.unknown_unsupported;
+                        std::string data_reason;
                         out.unsupported_report.push_back({
                             d.pc, d.raw, d.primary_opcode,
                             std::string(mips::CategoryToString(d.category)),
                             d.note.empty() ? "Branch codegen unsupported" : d.note,
-                            reg.confidence, reg.source_name, fn_name, 1});
+                            reg.confidence, reg.source_name, fn_name, 1,
+                            reachable_blocks.count(bb.start_pc) != 0,
+                            LooksLikeEmbeddedDataWord(d.raw, data_reason), data_reason});
                         ++out.unsupported_instructions;
                     }
                     if (d.has_delay_slot && has_ds) {
@@ -504,14 +650,18 @@ Result<RecompileOutput> StaticRecompiler::RecompileBuffer(
                             break;
                         }
                     }
+                    if (fn_name.empty()) fn_name = fn.name;
                     if (reg.confidence == elf::CodeConfidence::ConfirmedCode) ++out.confirmed_unsupported;
                     else if (reg.confidence == elf::CodeConfidence::ProbableCode) ++out.probable_unsupported;
                     else ++out.unknown_unsupported;
+                    std::string data_reason;
                     out.unsupported_report.push_back({
                         d.pc, d.raw, d.primary_opcode,
                         std::string(mips::CategoryToString(d.category)),
                         d.note.empty() ? "Unsupported instruction" : d.note,
-                        reg.confidence, reg.source_name, fn_name, 1});
+                        reg.confidence, reg.source_name, fn_name, 1,
+                        reachable_blocks.count(bb.start_pc) != 0,
+                            LooksLikeEmbeddedDataWord(d.raw, data_reason), data_reason});
                 } else {
                     ++out.translated_instructions;
                 }
@@ -532,9 +682,20 @@ Result<RecompileOutput> StaticRecompiler::RecompileBuffer(
                 cpp << "  " << TranslateInstruction(d) << "\n";
             }
         }
-        cpp << "}\n\n";
-        ++out.function_count;
+            cpp << "}\n\n";
+            emitted_functions.emplace_back(fn.start_pc, emitted_name);
+            ++out.function_count;
+        }
     }
+
+    // Generated functions are only useful to the runtime if every guest entry
+    // point is registered with EeRuntime's dispatcher. Keep this table in the
+    // same translation unit so it cannot drift from the emitted function set.
+    cpp << "inline void RegisterGeneratedFunctions(ps2sdk::ee::EeRuntime& ee) {\n";
+    for (const auto& [guest_pc, function_name] : emitted_functions) {
+        cpp << "  ee.RegisterFunction(" << Hex32(guest_pc) << ", " << function_name << ");\n";
+    }
+    cpp << "}\n\n";
 
     cpp << "}  // namespace ps2_game\n";
     out.cpp_source = cpp.str();

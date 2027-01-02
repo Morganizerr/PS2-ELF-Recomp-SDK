@@ -5,15 +5,14 @@ plugins {
 
 android {
     namespace = "com.ps2recomp.sdk"
-    compileSdk = 34
-    ndkVersion = "26.3.11579264"
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.ps2recomp.sdk"
-        minSdk = 26
-        targetSdk = 34
-        versionCode = 86
-        versionName = "0.16.5"
+        minSdk = 23
+        targetSdk = 35
+        versionCode = 193
+        versionName = "0.19.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -21,12 +20,8 @@ android {
 
         externalNativeBuild {
             cmake {
-                arguments += listOf(
-                    "-DANDROID_STL=c++_shared",
-                    "-DPS2SDK_BUILD_CLI=OFF",
-                    "-DPS2SDK_BUILD_TESTS=OFF"
-                )
                 cppFlags += listOf("-std=c++20", "-Wall", "-Wextra")
+                arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
     }
@@ -34,16 +29,15 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
     }
 
     externalNativeBuild {
@@ -52,9 +46,20 @@ android {
             version = "3.22.1"
         }
     }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = false
+    }
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.core:core-ktx:1.15.0")
 }
