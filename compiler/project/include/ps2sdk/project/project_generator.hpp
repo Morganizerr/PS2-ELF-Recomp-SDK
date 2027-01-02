@@ -109,7 +109,7 @@ public:
         std::ostringstream report;
         report << "{\n"
                << "  \"game_id\": \"" << profile.game_id << "\",\n"
-               << "  \"sdk_version\": \"0.19.19\",\n"
+               << "  \"sdk_version\": \"0.19.36\",\n"
                << "  \"functions_analyzed\": " << recomp.functions_analyzed << ",\n"
                << "  \"generated_function_count\": " << recomp.function_count << ",\n"
                << "  \"generated_region_wrappers\": " << recomp.function_count << ",\n"
@@ -151,7 +151,7 @@ public:
         std::ostringstream status;
         status << "# Porting status — " << profile.title << "\n\n"
                << "- Game ID: `" << profile.game_id << "`\n"
-               << "- SDK version: `0.19.19`\n"
+               << "- SDK version: `0.19.36`\n"
                << "- Functions analyzed: " << recomp.functions_analyzed << "\n"
                << "- Generated functions: " << recomp.function_count << "\n"
                << "- Function emission complete: " << (function_emission_complete ? "yes" : "no") << "\n"
@@ -180,7 +180,7 @@ public:
         }
 
         std::ostringstream project_meta;
-        project_meta << "{\n  \"sdk_version\": \"0.19.19\",\n"
+        project_meta << "{\n  \"sdk_version\": \"0.19.36\",\n"
                      << "  \"game_id\": \"" << profile.game_id << "\",\n"
                      << "  \"title\": \"" << profile.title << "\",\n"
                      << "  \"generated_function_count\": " << recomp.function_count << ",\n"

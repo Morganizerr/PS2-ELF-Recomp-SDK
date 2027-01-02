@@ -1,3 +1,9 @@
+## v0.19.36 — release version metadata synchronization
+
+- Synchronized the root CMake project, CLI, JNI bridge, Kotlin UI, Android Gradle versionName, and generated project metadata to v0.19.36.
+- Fixed the release validator's stale expected version so it validates the actual release instead of the historical v0.19.19 string.
+- Incremented Android versionCode to 205. No runtime behavior changes are claimed in this metadata/validation correction.
+
 ## v0.19.35 — LOADFILE failure completion
 
 - Valid LOADFILE RPC transactions now complete even when the disc session, module-loader backend, request path, or IRX load is unavailable or fails.

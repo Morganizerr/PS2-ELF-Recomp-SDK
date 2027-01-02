@@ -5,7 +5,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.19.19"
+VERSION = "0.19.36"
 checks = []
 
 def require(label: str, condition: bool) -> None:

@@ -1,3 +1,7 @@
+## v0.19.36 update
+
+Release metadata is now synchronized across root CMake, CLI, JNI, Kotlin, Android Gradle, and generated project metadata. `tools/validate_sdk_release.py` now checks v0.19.36 rather than the stale v0.19.19 value. This fixes the reported 12/13 CI preflight failure; it is a version/build-metadata correction, not a new PS2 runtime capability. Android APK and retail boot remain unverified.
+
 ## v0.19.35 update
 
 Valid LOADFILE RPC calls now finish their EE-side transaction on backend/path/module failures: the receive buffer receives `0xFFFFFFFF` when valid and the client completion semaphore is propagated. `handled=true` means the RPC transport was completed; `supported=false` preserves the distinction that the module operation failed. The regression smoke verifies the missing-backend path. This does not add asynchronous guest callbacks or prove retail IRX startup. SDK/Android native validation results are recorded in `reports/v0.19.35-loadfile-error-completion.md`; APK and retail boot remain unverified.
@@ -39,7 +43,7 @@ Validation for this revision is limited to compilation and a callback regression
 
 # PS2-ELF-Recomp-SDK porting status
 
-SDK version: **0.19.19**
+SDK version: **0.19.36**
 
 ## v0.19.4 SDK application update
 
