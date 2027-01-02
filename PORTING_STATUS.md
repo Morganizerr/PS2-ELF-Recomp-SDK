@@ -1,15 +1,15 @@
 # PS2-ELF-Recomp-SDK porting status
 
-SDK version: **0.19.3**
+SDK version: **0.19.4**
 
-## v0.19.3 SDK application update
+## v0.19.4 SDK application update
 
 - Added root and app Gradle Kotlin DSL build files that were missing from the previous source archive.
 - Added the AppCompat theme resource referenced by the Android manifest.
 - Configured Android application build for compile SDK 35, Java/Kotlin 17, CMake 3.22.1, NDK 26.3.11579264 and `arm64-v8a`.
 - Synchronized version strings across CMake, CLI, JNI, Kotlin UI, generated project metadata and Homebrew Lab report headers.
 - Added `tools/validate_sdk_release.py` and a CI preflight step.
-- Corrected the SDK archive root folder name to v0.19.3.
+- Corrected the SDK archive root folder name to v0.19.4.
 
 This release fixes Android project/build metadata. It does not complete PS2 hardware emulation or establish game compatibility.
 
@@ -30,7 +30,7 @@ BOOT2: `SLUS_202.51` (1,472,560 bytes)
 - Candidate starts from symbols: 0
 - `export_ready_for_porting`: **false**
 
-Function-start provenance categories overlap and are not unique function totals. These metrics are the v0.19.2 baseline; v0.19.3 has not been used to claim a new HMSTH recompilation result.
+Function-start provenance categories overlap and are not unique function totals. These metrics are the v0.19.2 baseline; v0.19.4 has not been used to claim a new HMSTH recompilation result.
 
 ## Subsystem status
 
@@ -48,14 +48,14 @@ Function-start provenance categories overlap and are not unique function totals.
 | VIF / GIF | Partial | Core command paths exist; full title compatibility is not established |
 | GS / Vulkan | Staging / partial | Not a complete hardware-accurate renderer |
 | SPU2 | Partial | ADPCM/mixer foundations; Android audio output not established |
-| Android SDK app | Build configuration added in v0.19.3 | APK must be verified by CI and installed/device-tested |
+| Android SDK app | Build configuration added in v0.19.4 | APK must be verified by CI and installed/device-tested |
 | Retail game gameplay | Not verified | No playable HMSTH claim |
 
 ## v0.19.2 direct disc-to-BOOT2 path
 
 The reusable CDVD helper resolves SYSTEM.CNF -> BOOT2, extracts the BOOT ELF, analyzes it and loads PT_LOAD/BSS into EE memory. The Android native application exposes ISO/raw BIN selection. This proves a disc boot-image loading path only; it does not implement BIOS boot, persistent EE execution, IOP startup, complete device protocols or gameplay.
 
-## v0.19.3 verification plan
+## v0.19.4 verification plan
 
 1. Run release metadata and export-regression scripts.
 2. Complete the host CMake Release build with warnings-as-errors.

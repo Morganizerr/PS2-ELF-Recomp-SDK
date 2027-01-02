@@ -42,7 +42,20 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/26.3.11579264"
           test -f "${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
-          gradle :app:assembleDebug --no-daemon
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+          echo "Pinned Gradle NDK: 26.3.11579264"
+          gradle :app:assembleDebug --no-daemon --stacktrace --info
+
+      - name: Upload Android CMake diagnostics (if build fails)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps2sdk-android-cmake-diagnostics
+          if-no-files-found: ignore
+          path: |
+            android/app/.cxx/**/CMakeCache.txt
+            android/app/.cxx/**/CMakeFiles/CMakeConfigureLog.yaml
+            android/app/.cxx/**/CMakeFiles/CMakeError.log
 
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v4

@@ -1,13 +1,13 @@
 # Changelog
 
-## [0.19.3] - 2027-01-02
+## [0.19.4] - 2027-01-02
 
 ### Fixed
 - Added the missing root and app Gradle Kotlin build scripts for the SDK Android application.
 - Added the AppCompat theme resource referenced by the Android manifest.
 - Aligned Android Gradle configuration with compile SDK 35, Java/Kotlin 17, CMake 3.22.1, NDK 26.3 and the `arm64-v8a` ABI.
 - Corrected SDK version reporting across CMake, CLI, JNI, Kotlin UI, generated project metadata and Homebrew Lab reports.
-- Fixed the release archive root directory identity so the v0.19.3 ZIP no longer contains a v0.19.1-named root folder.
+- Fixed the release archive root directory identity so the v0.19.4 ZIP no longer contains a v0.19.1-named root folder.
 
 ### Added
 - Added `tools/validate_sdk_release.py` to fail CI when required Android build files or version metadata are missing/mismatched.

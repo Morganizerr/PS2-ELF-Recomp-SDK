@@ -6,13 +6,16 @@ plugins {
 android {
     namespace = "com.ps2recomp.sdk"
     compileSdk = 35
+    // Pin the NDK to the version installed by GitHub Actions. Without this,
+    // AGP may silently select a different side-by-side NDK (e.g. 26.1).
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.ps2recomp.sdk"
         minSdk = 23
         targetSdk = 35
-        versionCode = 193
-        versionName = "0.19.3"
+        versionCode = 194
+        versionName = "0.19.4"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
