@@ -5,7 +5,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.19.4"
+VERSION = "0.19.5"
 checks = []
 
 def require(label: str, condition: bool) -> None:
@@ -31,6 +31,7 @@ require("Native CMake project", (ROOT / "android/native/CMakeLists.txt").is_file
 require("Native bridge source", (ROOT / "android/native/native_bridge.cpp").is_file())
 require("AppCompat dependency", "androidx.appcompat:appcompat" in app_gradle.read_text())
 require("ARM64 ABI filter", '"arm64-v8a"' in app_gradle.read_text())
+require("Vulkan minimum API level", "minSdk = 24" in app_gradle.read_text())
 require("SDK native source root", (ROOT / "runtime/ee/src/ee_runtime.cpp").is_file())
 
 failed = False

@@ -12,10 +12,10 @@ android {
 
     defaultConfig {
         applicationId = "com.ps2recomp.sdk"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 35
-        versionCode = 194
-        versionName = "0.19.4"
+        versionCode = 195
+        versionName = "0.19.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

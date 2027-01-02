@@ -30,6 +30,11 @@ target_include_directories(ps2sdk_native PRIVATE
 )
 
 find_library(log-lib log REQUIRED)
+# Android's NDK Vulkan loader stub is available from API 24. Keep this in
+# sync with android/app/build.gradle.kts minSdk to avoid CXX1429 at configure.
+if(ANDROID AND CMAKE_SYSTEM_VERSION VERSION_LESS 24)
+    message(FATAL_ERROR "Vulkan native linking requires Android API 24+; raise minSdk to 24 or disable Vulkan")
+endif()
 find_library(vulkan-lib vulkan REQUIRED)
 find_library(android-lib android REQUIRED)
 target_link_libraries(ps2sdk_native PRIVATE

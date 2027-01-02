@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.19.5 — Android Vulkan API-level fix
+
+- Fixed the Android CMake configure failure `Could not find vulkan` by raising the app minimum SDK from API 23 to API 24, the first Android API level with the native Vulkan loader interface.
+- Kept the Vulkan link required because the Android JNI bridge directly calls Vulkan entry points.
+- Added an explicit CMake API-level diagnostic and release-validator check to prevent the Gradle `minSdk` and Vulkan link requirements drifting apart.
+- Updated SDK, CLI, JNI, Kotlin UI, and Android application version metadata to 0.19.5.
+- Android 10 / API 29 devices remain within the supported minimum.
+
+
 ## [0.19.4] - 2027-01-02
 
 ### Fixed
