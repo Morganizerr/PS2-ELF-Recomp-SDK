@@ -1,3 +1,10 @@
+## v0.19.6 — Remove false-positive CMake API guard
+
+- Removed the redundant CMake API-level fatal-error guard that incorrectly stopped configuration even when Gradle passed `CMAKE_SYSTEM_VERSION=24` and `ANDROID_PLATFORM=android-24`.
+- Kept Android `minSdk = 24` and native Vulkan loader discovery through `find_library(vulkan)`.
+- Updated SDK, CLI, JNI, Kotlin UI, and Android application version metadata to 0.19.6.
+- Android CI/build still requires a fresh GitHub Actions run; this source correction is not a claim that the APK has built successfully.
+
 # Changelog
 
 ## v0.19.5 — Android Vulkan API-level fix

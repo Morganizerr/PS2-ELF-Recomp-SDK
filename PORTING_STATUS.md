@@ -1,6 +1,6 @@
 # PS2-ELF-Recomp-SDK porting status
 
-SDK version: **0.19.5**
+SDK version: **0.19.6**
 
 ## v0.19.4 SDK application update
 
@@ -67,11 +67,11 @@ The reusable CDVD helper resolves SYSTEM.CNF -> BOOT2, extracts the BOOT ELF, an
 No Android APK or retail-game gameplay is claimed until those steps have passed.
 
 
-## v0.19.5 Android build correction
+## v0.19.6 Android build correction
 
 The GitHub Actions failure was traced to `find_library(vulkan)` running with `ANDROID_PLATFORM=android-23`. The Vulkan NDK loader stub is available from API 24. The app `minSdk` is now 24, and CMake includes an explicit API-level guard. This addresses the reported CMake configure failure; a fresh GitHub Actions run is still required to verify the complete Android build and APK.
 
 
 ## Current SDK version
 
-SDK version: **0.19.5**. Android minimum API is 24 to satisfy the NDK Vulkan loader link. The reported CMake configure error is addressed in source; complete Android CI success remains pending.
+SDK version: **0.19.6**. Android minimum API is 24 to satisfy the NDK Vulkan loader link. The reported CMake configure error is addressed in source; complete Android CI success remains pending.

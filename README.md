@@ -1,4 +1,4 @@
-# PS2-ELF-Recomp-SDK v0.19.5
+# PS2-ELF-Recomp-SDK v0.19.6
 
 Open-source PlayStation 2 ELF analysis and static recompilation SDK with an Android ARM64 developer application and Homebrew Lab. The SDK accepts ELF32, ISO9660 images and raw BIN images for inspection and recompilation workflows.
 
@@ -87,11 +87,11 @@ Subsystem status is tracked in `PORTING_STATUS.md`. In particular, IOP/IRX reloc
 
 ## HMSTH baseline
 
-The latest recorded HMSTH input is `SLUS_202.51` extracted from the user's BIN. The v0.19.2 measured recompilation baseline is 4,089 generated functions, 363,095 translated instructions, 4,905 unsupported occurrences and 2,199 statically reachable unsupported occurrences. Export readiness remains false. These counts are carried forward as a baseline, not represented as a new v0.19.5 recompilation measurement.
+The latest recorded HMSTH input is `SLUS_202.51` extracted from the user's BIN. The v0.19.2 measured recompilation baseline is 4,089 generated functions, 363,095 translated instructions, 4,905 unsupported occurrences and 2,199 statically reachable unsupported occurrences. Export readiness remains false. These counts are carried forward as a baseline, not represented as a new v0.19.6 recompilation measurement.
 
 See `PORTING_STATUS.md`, `docs/native-port-export.md` and the release notes for detailed scope and verification boundaries.
 
 
-## Android Vulkan requirement (v0.19.5)
+## Android Vulkan requirement (v0.19.6)
 
 The Android app minimum SDK is API 24 because the native Vulkan loader library is exposed to NDK applications from API 24. Android 10 (API 29), including the intended Galaxy S9+ target, meets this requirement. The native CMake project reports a clear error if configured below API 24.

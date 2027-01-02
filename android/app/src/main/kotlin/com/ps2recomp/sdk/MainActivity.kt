@@ -48,7 +48,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.19.5).
+ * PS2 ELF Recomp SDK — Windows Dark Monochrome IDE UI (v0.19.6).
  * Neutral matte-charcoal desktop chrome inspired by Visual Studio / Windows 11 Dark.
  * Zero colored UI accents on chrome; color is reserved exclusively for syntax highlighting
  * inside code panes. Includes real dropdown PopupMenus, one-tap Copy buttons,
@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingProjectSlug: String = ""
     private var lastTranslatedCount: String = ""
     private var lastTrapCount: String = "0"
-    private var sdkVer: String = "0.19.5"
+    private var sdkVer: String = "0.19.6"
     private var currentFilter: String = ""
 
     // ── Theme State (persisted: Midnight Navy dark vs Soft Slate light) ──────
